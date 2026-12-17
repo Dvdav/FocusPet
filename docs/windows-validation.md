@@ -28,6 +28,14 @@ Use a non-sensitive test profile and an organization-approved environment:
 - [ ] Run basic app with network disabled. No email or chat content, credentials, screenshots, keys or clipboard should be collected. Do not inspect sensitive work content during this test.
 - [ ] Build approved dependencies and executable on the actual Windows version; test clean launch, close/uninstall and signatures/policy requirements. Do not bypass enterprise restrictions.
 
+- [ ] Create a quick reminder with the menu and the configured Settings shortcut. Check the preview and cancel path. With a quiet test environment, try volumes 0 and 20, quiet mode with override, and an unavailable audio device. Confirm the visual card stays usable.
+
+### Companion routes and characters
+
+- [ ] Arrange two monitors above a third, with the lower monitor straddling their shared boundary. Save manual anchors on each upper monitor and request test reminders from below. Check climbing, descending and landing on each side, including negative coordinates and unequal DPI.
+- [ ] Test a horizontal crossing, then leave a gap between displays. The pet should relocate immediately across a gap. Disable motion and repeat with touching displays. Disconnect the destination monitor during travel and verify that the pet and reminder remain accessible.
+- [ ] Switch between Fox and Blue alien in Preferences. Check preview, restart persistence, larger size and reduced motion. Verify the reminder card stays clear of the enlarged character near the top edge.
+
 ## Deliberate limitations
 
 - Explorer taskbar labels can differ by OS version, language and app state. Automatic lookup is best effort; exact icon identification is not guaranteed. The lookup is not allowed to inspect application content or click controls.

@@ -86,6 +86,12 @@ In **Settings → Focus**, record the current action and what to do next. **Save
 
 In **Preferences**, **Hide character during work** replaces the fox with a small menu button during a work session, including while paused. Double-click it for settings or right-click for the pet menu. **Show a star after Done** enables a brief, stationary star beside the fox after completing a task. Both options start off.
 
+Use **Work plan** for an unscheduled list of up to 30 actions. Save the list, then choose **Finish current action** to move to the next step. A focus timer is optional. Remaining actions are stored in the local state file.
+
+In **Preferences**, preview the fox or blue alien and save your selection. With motion enabled, the pet follows connected monitor edges to a target. Disconnected displays use immediate relocation. Optional **10-minute work check-ins** appear during active work sessions and can be dismissed. Quiet mode suppresses them.
+
+Choose **Quick reminder** in the pet menu. Type “Meeting in 10 minutes” or “Напомни про встречу завтра в 09:00”, preview the exact local date and time, then confirm. Lead minutes move the cue earlier. By default it is silent and waits through quiet time, focus and closed work hours. Each reminder offers a visual override and optional Windows sound volume. Quiet mode always suppresses sound. Use the Tasks tab to edit or delete the resulting task. Preferences offers an optional F6 or F8 shortcut while Settings is active.
+
 ## Initial milestone and limitations
 
 The initial source milestone includes scheduling, settings, reminders, a pet overlay, movement, focus and break sessions, optional feedback, a Windows locator adapter, and local persistence. Automated tests cover the domain/application, geometry, storage and motion. The development environment is headless Linux: visual layout, focus behavior, Windows taskbar discovery, mixed-DPI handling, and executable packaging remain **unverified on real Windows 11**. Manual anchoring is the fallback; all pet animation is optional. Read [known limitations and validation](docs/windows-validation.md).

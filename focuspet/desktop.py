@@ -6,6 +6,7 @@ import os
 from ctypes import wintypes
 from typing import Callable
 
+from .topology import Display
 from .domain import Point, Rect
 
 
@@ -48,6 +49,9 @@ class StaticDesktop:
     def work_areas(self) -> tuple[Rect, ...]:
         return (self._work_area(),)
 
+    def displays(self) -> tuple[Display, ...]:
+        return tuple(Display(area, area) for area in self.work_areas())
+
     def locate(self, application: str) -> Rect | None:
         return None
 
@@ -68,11 +72,14 @@ class WindowsDesktop:
         self._fallback = fallback
 
     def work_areas(self) -> tuple[Rect, ...]:
+        return tuple(display.work for display in self.displays())
+
+    def displays(self) -> tuple[Display, ...]:
         if os.name != "nt":
-            return self._fallback.work_areas()
+            return self._fallback.displays()
         try:
             user32 = ctypes.windll.user32
-            areas: list[Rect] = []
+            areas: list[Display] = []
             callback_type = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HANDLE, wintypes.HDC,
                                                ctypes.POINTER(wintypes.RECT), wintypes.LPARAM)
 
@@ -82,7 +89,9 @@ class WindowsDesktop:
                 info.cbSize = ctypes.sizeof(info)
                 if user32.GetMonitorInfoW(monitor, ctypes.byref(info)):
                     r = info.rcWork
-                    areas.append(Rect(r.left, r.top, r.right, r.bottom))
+                    m = info.rcMonitor
+                    areas.append(Display(Rect(m.left, m.top, m.right, m.bottom),
+                                         Rect(r.left, r.top, r.right, r.bottom)))
                 return True
 
             user32.GetMonitorInfoW.argtypes = [wintypes.HANDLE, ctypes.POINTER(MonitorInfo)]
@@ -91,9 +100,9 @@ class WindowsDesktop:
                                                    callback_type, wintypes.LPARAM]
             user32.EnumDisplayMonitors.restype = wintypes.BOOL
             user32.EnumDisplayMonitors(None, None, callback, 0)
-            return tuple(areas) or self._fallback.work_areas()
+            return tuple(areas) or self._fallback.displays()
         except (AttributeError, OSError, TypeError):
-            return self._fallback.work_areas()
+            return self._fallback.displays()
 
     def locate(self, application: str) -> Rect | None:
         if os.name != "nt" or not application.strip():

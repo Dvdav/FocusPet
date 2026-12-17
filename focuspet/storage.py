@@ -76,13 +76,16 @@ class StateCodec:
         occurrences = tuple(
             Occurrence(id=o["id"], task_id=o["task_id"],
                        due_at=cls._datetime(o["due_at"]), ready_at=cls._datetime(o["ready_at"]),
-                       status=Status(o["status"]), demo=o["demo"])
+                       status=Status(o["status"]), demo=o["demo"], override=o.get("override", False),
+                       cue_volume=o.get("cue_volume", 0))
             for o in value["occurrences"])
         settings_values = dict(value["settings"])
         for key in ("work_start", "work_end"):
             settings_values[key] = cls._time(settings_values[key])
-        for key in ("large_pet", "high_contrast", "stationary_reminders", "hide_focus_character", "completion_star"):
+        for key in ("large_pet", "high_contrast", "stationary_reminders", "hide_focus_character", "completion_star", "work_self_checks"):
             settings_values.setdefault(key, False)
+        settings_values.setdefault("quick_shortcut", "Off")
+        settings_values.setdefault("character", "Fox")
         settings = Settings(**{f.name: settings_values[f.name] for f in fields(Settings)})
         focus_data = value["focus"]
         focus = (FocusSession(FocusMode(focus_data["mode"]), cls._datetime(focus_data["end_at"]),
@@ -91,9 +94,12 @@ class StateCodec:
         thoughts = value.get("thoughts", [])
         if not isinstance(thoughts, list):
             raise ValueError("Invalid saved idea list.")
+        plan = value.get("plan", [])
+        if not isinstance(plan, list):
+            raise ValueError("Invalid saved work plan.")
         return AppState(tasks, occurrences, settings, cls._datetime(value["quiet_until"]), focus,
                         Feedback(**value["feedback"]), value["return_note"], tuple(thoughts),
-                        current_action=value.get("current_action", ""))
+                        current_action=value.get("current_action", ""), plan=tuple(plan))
 
 
 class JsonStateRepository:

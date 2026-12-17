@@ -115,6 +115,68 @@ class AppTests(unittest.TestCase):
         self.assertEqual(self.app.state, before)
         self.assertEqual(self.repo.state, before)
 
+    def test_plan_progress_and_atomic_replacement(self):
+        self.app.replace_plan((" First ", "Second"))
+        self.app.advance_plan()
+        self.assertEqual(FocusPetService(self.repo, self.clock).state.plan, ("Second",))
+        for actions in ((" ",), ("x" * 241,), ("a",) * 31):
+            with self.assertRaises(ValueError):
+                self.app.replace_plan(actions)
+        self.repo.fail = True
+        with self.assertRaises(OSError):
+            self.app.advance_plan()
+        self.assertEqual(self.app.state.plan, ("Second",))
+        self.repo.fail = False
+        self.app.advance_plan()
+        with self.assertRaises(ValueError):
+            self.app.advance_plan()
+
+    def test_quick_reminder_cross_midnight_and_restart(self):
+        self.clock.instant = NOW.replace(hour=23, minute=55, second=12)
+        draft = self.app.preview_quick("Напомни про встречу через 10 минут")
+        self.assertEqual(draft.title, "встречу")
+        self.app.save_quick(draft)
+        self.clock.advance(12)
+        self.assertIsNone(self.tick())
+        self.clock.advance(480)
+        restarted = FocusPetService(self.repo, self.clock)
+        reminder = restarted.tick().reminder
+        self.assertEqual(reminder.task.title, "встречу")
+        self.assertEqual(reminder.occurrence.due_at, draft.due)
+        self.assertEqual(restarted.tick().reminder, reminder)
+        restarted.finish(reminder.occurrence.id, True)
+        restarted.tick()
+        self.assertFalse(any(o.task_id == reminder.task.id and not o.status.terminal
+                             for o in restarted.state.occurrences))
+
+    def test_quick_override_lead_and_failed_write(self):
+        draft = self.app.preview_quick("Remind me about lunch today at 12:00", 10)
+        self.assertEqual(draft.due, NOW.replace(hour=11, minute=50))
+        self.repo.fail = True
+        with self.assertRaises(OSError):
+            self.app.save_quick(draft)
+        self.assertEqual(self.app.state.tasks, (self.task,))
+        self.repo.fail = False
+        self.app.save_quick(draft, override=True)
+        self.app.quiet(240)
+        self.clock.advance(170)
+        self.assertEqual(self.tick().task.title, "lunch")
+        for phrase in ("meeting later", "meeting today at 09:00", "meeting in 0 minutes"):
+            with self.assertRaises(ValueError):
+                self.app.preview_quick(phrase)
+
+    def test_quick_dst(self):
+        try:
+            self.clock.zone = ZoneInfo("America/New_York")
+        except ZoneInfoNotFoundError:
+            self.skipTest("Missing timezone data")
+        for month, day, at in ((3, 8, "02:30"), (11, 1, "01:30")):
+            self.clock.instant = datetime(2026, month, day, 4, tzinfo=UTC)
+            with self.assertRaises(ValueError):
+                self.app.preview_quick(f"meeting today at {at}")
+        self.assertEqual(self.app.preview_quick("meeting in an hour").due,
+                         self.clock.now() + timedelta(hours=1))
+
     def test_due_task(self):
         reminder=self.tick()
         self.assertEqual(reminder.task,self.task)

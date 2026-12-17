@@ -6,6 +6,8 @@ import time
 import tkinter as tk
 from typing import Callable
 
+from .topology import route
+from .characters import create_renderer, resolve_character
 from .animation import Movement, PetState
 from .desktop import DesktopPlacement, WindowPositioner
 from .domain import Point
@@ -15,58 +17,6 @@ KEY = "#ff00ff"
 BG = "#fbf5eb"
 INK = "#26352e"
 ACCENT = "#315e4c"
-
-
-class FoxRenderer:
-    """Original little red fox using simple canvas vector shapes."""
-
-    def __init__(self, canvas: tk.Canvas):
-        self.canvas = canvas
-        self.scale = 1.0
-
-    def draw(self, state: PetState, frame: int = 0) -> None:
-        c = self.canvas
-        c.delete("all")
-        if state is PetState.MENU_ONLY:
-            c.create_oval(5, 5, 39, 39, fill=ACCENT, outline="white")
-            c.create_text(22, 21, text="•••", fill="white")
-            c.scale("all", 0, 0, self.scale, self.scale)
-            return
-        bounce = -2 if state is PetState.WALKING and frame % 2 else 0
-        def poly(coords, fill, outline=""):
-            c.create_polygon(*[v + bounce if i % 2 else v for i, v in enumerate(coords)],
-                             fill=fill, outline=outline, width=2, joinstyle="round")
-        def oval(x1, y1, x2, y2, color):
-            c.create_oval(x1, y1+bounce, x2, y2+bounce, fill=color, outline="")
-        rust, orange, cream, dark = "#b94d2e", "#eb864e", "#fff1d5", "#392d2b"
-        # Curled tail, seated body and feet.
-        poly([72,67, 94,51, 102,58, 103,72, 92,88, 65,86], rust)
-        poly([94,51, 102,58, 103,72, 96,80, 90,66], cream)
-        oval(30,48,82,92,orange)
-        oval(40,57,65,88,cream)
-        foot_shift = 5 if state is PetState.WALKING and frame % 2 else 0
-        oval(31+foot_shift,84,49+foot_shift,96,dark)
-        oval(60-foot_shift,84,78-foot_shift,96,dark)
-        # Ears and face.
-        poly([25,36, 20,5, 44,19, 62,18, 83,7, 80,39], rust)
-        poly([27,15, 30,30, 41,23], "#fcb99b")
-        poly([74,16, 65,24, 76,30], "#fcb99b")
-        poly([23,33, 40,22, 65,21, 83,33, 83,49, 57,67, 48,66, 22,48], orange)
-        poly([23,39, 43,49, 53,58, 62,48, 82,38, 81,50, 57,65, 48,65, 23,50], cream)
-        if state in {PetState.RESTING, PetState.FOCUS}:
-            c.create_line(37,43+bounce,43,47+bounce,49,43+bounce,width=2,fill=dark,smooth=True)
-            c.create_line(60,43+bounce,66,47+bounce,72,43+bounce,width=2,fill=dark,smooth=True)
-        else:
-            oval(41,40,47,48,dark)
-            oval(63,40,69,48,dark)
-        oval(50,53,60,59,dark)
-        c.create_line(55,59+bounce,55,62+bounce,50,63+bounce,fill=dark,width=1)
-        if state is PetState.COMPLETED:
-            poly([94,5, 97,12, 104,15, 97,18, 94,25, 91,18, 84,15, 91,12], "#e1b844")
-        if state is PetState.REMINDING:
-            c.create_oval(87,7,104,24,fill="#315e4c",outline="")
-            c.create_text(95,15,text="!",fill="white",font=("Segoe UI",10,"bold"))
-        c.scale("all", 0, 0, self.scale, self.scale)
 
 
 class PetWindow:
@@ -95,7 +45,8 @@ class PetWindow:
                                 bg=color, highlightthickness=0, borderwidth=0,
                                 takefocus=False, cursor="hand2")
         self.canvas.pack()
-        self.renderer = FoxRenderer(self.canvas)
+        self.character = "Fox"
+        self.renderer = create_renderer(self.character, self.canvas)
         self.renderer.draw(self.state)
         self.window.geometry(f"{self.width}x{self.height}+0+0")
         self.window.update_idletasks()
@@ -122,6 +73,15 @@ class PetWindow:
         WindowPositioner.place(self.window, self.point)
         self.position_changed()
 
+    def set_character(self, name: str) -> None:
+        name = resolve_character(name)
+        if name != self.character:
+            scale = self.renderer.scale
+            self.renderer = create_renderer(name, self.canvas)
+            self.character = name
+            self.renderer.scale = scale
+            self.renderer.draw(self.state)
+
     def set_large(self, large: bool) -> None:
         scale = 1.5 if large else 1.0
         if self.renderer.scale == scale:
@@ -143,16 +103,31 @@ class PetWindow:
     def move_to(self, point: Point, animated: bool, arrived: Callable[[], None] | None = None) -> None:
         self.cancel_motion()
         destination = DesktopPlacement(self.desktop.work_areas()).clamp(point,self.width,self.height)
-        if not animated or self.point == destination:
+        self._layout = self.desktop.displays()
+        legs = route(self._layout, self.point, destination, self.width, self.height) if animated else ()
+        if not legs or self.point == destination:
             self._place(destination)
             if arrived:
                 arrived()
             return
-        # A long jump between monitors should last at most about 2 seconds.
+        self._legs = iter(legs)
+        self._next_leg(arrived)
+
+    def _next_leg(self, arrived) -> None:
+        self._timer = None
+        leg = next(self._legs, None)
+        if leg is None:
+            self._movement = None
+            self.state = self._desired_state
+            self.renderer.draw(self.state)
+            if arrived:
+                arrived()
+            return
+        destination = leg.end
         distance = ((destination.x-self.point.x)**2 + (destination.y-self.point.y)**2)**0.5
         self._movement = Movement(self.point.x,self.point.y,destination,max(600,distance/2))
         self._last_frame = time.monotonic()
-        self.state = PetState.WALKING
+        self.state = leg.state
         self._step(arrived)
 
     def _step(self, arrived: Callable[[], None] | None) -> None:
@@ -163,14 +138,14 @@ class PetWindow:
         done = self._movement.advance(now-self._last_frame)
         self._last_frame = now
         self._frame += 1
-        self._place(self._movement.point, clamp=done)
-        self.renderer.draw(PetState.WALKING,self._frame//3)
+        self._place(self._movement.point, clamp=False)
+        self.renderer.draw(self.state,self._frame//3)
         if done:
-            self._movement = None
-            self.state = self._desired_state
-            self.renderer.draw(self.state)
-            if arrived:
-                arrived()
+            delay = self.FRAME_MS
+            if self.state is PetState.DROPPING:
+                self.renderer.draw(PetState.LANDING)
+                delay = 120
+            self._timer = self.root.after(delay, lambda: self._next_leg(arrived))
         else:
             self._timer = self.root.after(self.FRAME_MS, lambda: self._step(arrived))
 
@@ -179,7 +154,7 @@ class PetWindow:
             self.root.after_cancel(self._timer)
             self._timer = None
         self._movement = None
-        if self.state is PetState.WALKING:
+        if self.state in (PetState.WALKING, PetState.CLIMBING, PetState.DROPPING):
             self.state = self._desired_state
             self.renderer.draw(self.state)
 
@@ -191,6 +166,8 @@ class PetWindow:
         self._place(Point(event.x_root-self._drag_offset.x,event.y_root-self._drag_offset.y))
 
     def ensure_visible(self) -> None:
+        if self._movement and self.desktop.displays() != self._layout:
+            self.cancel_motion()
         if not self._movement:
             point = DesktopPlacement(self.desktop.work_areas()).clamp(self.point,self.width,self.height)
             if point != self.point:
@@ -269,7 +246,7 @@ class ReminderWindow:
             return
         height = self.panel.winfo_reqheight()
         point = DesktopPlacement(self.desktop.work_areas()).bubble(
-            self.pet.point,self.pet.width,self.width,height)
+            self.pet.point,self.pet.width,self.width,height,self.pet.height)
         WindowPositioner.place(self.window,point)
 
     def hide(self) -> None:

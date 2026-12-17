@@ -41,7 +41,7 @@ class StorageTests(unittest.TestCase):
         self.assertEqual(StateCodec.decode(document).thoughts, ())
 
     def test_checkpoint_storage_and_old_note(self):
-        state = replace(default_state(), current_action="Read", return_note="Summarize")
+        state = replace(default_state(), current_action="Read", return_note="Summarize", plan=("Read", "Write"))
         document = StateCodec.encode(state)
         self.assertEqual(StateCodec.decode(document), state)
         del document["state"]["current_action"]

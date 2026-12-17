@@ -2,6 +2,7 @@
 from datetime import date, datetime, time
 from typing import Protocol
 
+from .topology import Display
 from .domain import AppState, Point, Rect
 
 
@@ -18,6 +19,7 @@ class StateRepository(Protocol):
 
 
 class DesktopLocator(Protocol):
+    def displays(self) -> tuple[Display, ...]: ...
     def work_areas(self) -> tuple[Rect, ...]: ...
     def locate(self, application: str) -> Rect | None: ...
 

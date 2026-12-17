@@ -9,6 +9,9 @@ from .domain import FocusMode, Point
 class PetState(str, Enum):
     IDLE = "idle"
     WALKING = "walking"
+    CLIMBING = "climbing"
+    DROPPING = "dropping"
+    LANDING = "landing"
     REMINDING = "reminding"
     FOCUS = "focus"
     RESTING = "resting"

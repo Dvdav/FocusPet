@@ -5,6 +5,8 @@ import tkinter as tk
 from tkinter import messagebox, ttk
 from typing import Callable
 
+from .characters import CHARACTERS, create_renderer, resolve_character
+from .animation import PetState
 from .application import FocusPetService
 from .domain import FocusMode, Point, Schedule, Settings, Target, Task
 from .settings_input import parse_optional_date, parse_time
@@ -42,6 +44,9 @@ class SettingsWindow:
         self.ideas_tab = ttk.Frame(self.tabs, padding=12)
         self.tabs.add(self.ideas_tab, text="Ideas")
         self._build_ideas()
+        self.plan_tab = ttk.Frame(self.tabs, padding=12)
+        self.tabs.add(self.plan_tab, text="Work plan")
+        self._build_plan()
         self._build_tasks()
         self._build_focus()
         self._build_preferences()
@@ -51,6 +56,89 @@ class SettingsWindow:
         ttk.Button(footer,text="Show pet",command=self.show_pet).pack(side="right")
         self._refresh_task_list()
         self._load_preferences()
+        for key in ("F6", "F8"):
+            self.window.bind(f"<{key}>", self._quick_shortcut)
+
+    def _quick_shortcut(self, event):
+        if event.keysym == self.service.state.settings.quick_shortcut:
+            self.quick_reminder()
+            return "break"
+
+
+    def quick_reminder(self) -> None:
+        dialog = tk.Toplevel(self.root)
+        dialog.title("Quick reminder")
+        phrase = tk.StringVar()
+        lead = tk.StringVar(value="0")
+        volume = tk.StringVar(value="0")
+        override = tk.BooleanVar()
+        for label, variable in (("Task and time (Meeting in 10 minutes)", phrase),
+                                ("Remind minutes before (optional)", lead),
+                                ("Cue volume (0 = silent, up to 100)", volume)):
+            ttk.Label(dialog, text=label).pack(anchor="w", padx=10)
+            entry = ttk.Entry(dialog, textvariable=variable, width=48)
+            entry.pack(fill="x", padx=10, pady=4)
+            if variable is phrase:
+                entry.focus_set()
+        presets = ttk.Frame(dialog)
+        presets.pack(anchor="w", padx=10)
+        for minutes in (10, 30, 60):
+            ttk.Button(presets, text=f"In {minutes} min", command=lambda m=minutes:
+                       phrase.set(f"{phrase.get().strip()} in {m} minutes")).pack(side="left")
+        ttk.Checkbutton(dialog, text="Allow during quiet, focus and outside work hours",
+                        variable=override).pack(anchor="w", padx=10)
+        status = tk.StringVar(value="Otherwise the reminder waits until reminders are allowed.")
+        ttk.Label(dialog, textvariable=status, wraplength=360).pack(anchor="w", padx=10)
+        def preview():
+            try:
+                draft = self.service.preview_quick(phrase.get(), int(lead.get() or "0"))
+                day, at = self.service.quick_local_time(draft)
+                if messagebox.askyesno("Save reminder?", f"{draft.title}\n{day} {at:%H:%M:%S}",
+                                       parent=dialog):
+                    self.service.save_quick(draft, override.get(), int(volume.get()))
+                    self._refresh_task_list()
+                    dialog.destroy()
+            except ValueError as exc:
+                status.set(str(exc))
+            except OSError:
+                status.set("Cannot save the local reminder.")
+        ttk.Button(dialog, text="Preview", command=preview).pack(side="left", padx=10, pady=8)
+        ttk.Button(dialog, text="Cancel", command=dialog.destroy).pack(side="left")
+
+    def _build_plan(self) -> None:
+        panel = self.plan_tab
+        self.plan_action = tk.StringVar()
+        ttk.Label(panel, text="Current action").pack(anchor="w")
+        ttk.Label(panel, textvariable=self.plan_action, wraplength=560,
+                  font=("Segoe UI", 13, "bold")).pack(anchor="w", pady=6)
+        row = ttk.Frame(panel)
+        row.pack(anchor="w")
+        ttk.Button(row, text="Finish current action", command=lambda: self._change_plan(
+            self.service.advance_plan)).pack(side="left")
+        minutes = tk.StringVar(value=str(self.service.state.settings.focus_minutes))
+        ttk.Entry(row, textvariable=minutes, width=5).pack(side="left", padx=5)
+        ttk.Button(row, text="Start focus (minutes)", command=lambda: self._run(
+            lambda: self.service.begin_focus(FocusMode.WORK, int(minutes.get())))).pack(side="left")
+        ttk.Label(panel, text="Edit remaining actions, one per line").pack(anchor="w", pady=(16, 2))
+        self.plan_editor = tk.Text(panel, height=8, wrap="word")
+        self.plan_editor.pack(fill="x")
+        row = ttk.Frame(panel)
+        row.pack(anchor="w", pady=6)
+        ttk.Button(row, text="Save plan", command=lambda: self._change_plan(
+            lambda: self.service.replace_plan(tuple(self.plan_editor.get("1.0", "end-1c").splitlines())))).pack(side="left")
+        ttk.Button(row, text="Clear plan", command=lambda: self._change_plan(
+            lambda: self.service.replace_plan(()))).pack(side="left")
+        self._load_plan()
+
+    def _load_plan(self) -> None:
+        actions = self.service.state.plan
+        self.plan_action.set(actions[0] if actions else "No current action")
+        self.plan_editor.delete("1.0", "end")
+        self.plan_editor.insert("1.0", "\n".join(actions))
+
+    def _change_plan(self, action: Callable[[], None]) -> None:
+        if self._run(action):
+            self._load_plan()
 
     def _build_ideas(self) -> None:
         panel = self.ideas_tab
@@ -312,6 +400,20 @@ class SettingsWindow:
         self.locate_var=tk.BooleanVar()
         self.feedback_var=tk.BooleanVar()
         panel.columnconfigure(1,weight=1)
+        preview_panel = ttk.Frame(panel)
+        preview_panel.grid(row=0, column=2, rowspan=5, sticky="ne")
+        ttk.Label(preview_panel, text="Character").pack()
+        self.character = tk.StringVar()
+        picker = ttk.Combobox(preview_panel, textvariable=self.character, values=tuple(CHARACTERS),
+                              state="readonly", width=12)
+        picker.pack()
+        self.shortcut = tk.StringVar()
+        ttk.Label(preview_panel, text="Quick reminder shortcut in Settings").pack()
+        ttk.Combobox(preview_panel, textvariable=self.shortcut, values=("Off", "F6", "F8"),
+                     state="readonly", width=12).pack()
+        self.preview = tk.Canvas(preview_panel, width=112, height=102, highlightthickness=0)
+        self.preview.pack()
+        picker.bind("<<ComboboxSelected>>", lambda event: self._preview_character())
         data=[("Work starts",self.start_var),("Work ends",self.end_var),
               ("Snooze (minutes)",self.snooze_var),("Default focus (minutes)",self.focus_var),
               ("Default break (minutes)",self.break_var),("Late reminder limit (minutes)",self.grace_var)]
@@ -339,6 +441,9 @@ class SettingsWindow:
         for label, variable in (("Hide character during work", self.hide_focus_character),
                                 ("Show a star after Done", self.completion_star)):
             ttk.Checkbutton(companion, text=label, variable=variable).pack(side="left")
+        self.work_self_checks = tk.BooleanVar()
+        ttk.Checkbutton(preview_panel, text="10-minute work check-ins",
+                        variable=self.work_self_checks).pack()
         controls=ttk.Frame(panel)
         controls.grid(row=12,column=0,columnspan=2,sticky="ew",pady=6)
         ttk.Button(controls,text="Save preferences",command=self._save_preferences).pack(side="left")
@@ -353,6 +458,9 @@ class SettingsWindow:
         ttk.Button(rating,text="Clear feedback",command=lambda:self._run(self.service.clear_feedback,"Feedback cleared.")).pack(side="left")
         ttk.Label(panel,text="All settings remain on this computer. Feedback is optional and is not a clinical measure.",wraplength=590).grid(row=15,column=0,columnspan=2,sticky="w",pady=8)
 
+    def _preview_character(self) -> None:
+        create_renderer(self.character.get(), self.preview).draw(PetState.IDLE)
+
     def _load_preferences(self) -> None:
         settings=self.service.state.settings
         self.start_var.set(settings.work_start.strftime("%H:%M"))
@@ -360,6 +468,10 @@ class SettingsWindow:
         for var,number in ((self.snooze_var,settings.snooze_minutes),(self.focus_var,settings.focus_minutes),
                            (self.break_var,settings.break_minutes),(self.grace_var,settings.grace_minutes)):
             var.set(str(number))
+        self.shortcut.set(settings.quick_shortcut)
+        self.character.set(resolve_character(settings.character))
+        self._preview_character()
+        self.work_self_checks.set(settings.work_self_checks)
         self.hide_focus_character.set(settings.hide_focus_character)
         self.completion_star.set(settings.completion_star)
         self.large_pet.set(settings.large_pet)
@@ -377,7 +489,7 @@ class SettingsWindow:
                               break_minutes=int(self.break_var.get()),grace_minutes=int(self.grace_var.get()),
                               motion=self.motion_var.get(),idle_roam=self.roam_var.get(),auto_locate=self.locate_var.get(),
                               hide_focus_character=self.hide_focus_character.get(),completion_star=self.completion_star.get(),
-                              large_pet=self.large_pet.get(),high_contrast=self.high_contrast.get(),
+                              quick_shortcut=self.shortcut.get(),work_self_checks=self.work_self_checks.get(),character=self.character.get(),large_pet=self.large_pet.get(),high_contrast=self.high_contrast.get(),
                               stationary_reminders=self.stationary.get(),feedback_enabled=self.feedback_var.get())
             self.service.configure(settings)
             self.focus_duration.set(str(settings.focus_minutes))

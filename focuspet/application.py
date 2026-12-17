@@ -6,6 +6,8 @@ from datetime import datetime, timedelta
 from uuid import uuid4
 
 from .domain import AppState, Feedback, FocusMode, FocusSession, Occurrence, Settings, Status, Task
+from .quick_add import QuickReminder, parse_reminder
+from .domain import Schedule
 from .ports import Clock, StateRepository
 
 
@@ -36,10 +38,10 @@ class ReminderPolicy:
     def choose(occurrences: tuple[Occurrence, ...], now: datetime, permitted: bool) -> Occurrence | None:
         active = next((o for o in occurrences if o.status in {Status.PRESENTED, Status.STARTED}), None)
         if active:
-            return active if permitted or active.demo else None
+            return active if permitted or active.demo or active.override else None
         due = [o for o in occurrences
                if o.status in {Status.QUEUED, Status.SNOOZED}
-               and o.ready_at <= now and (permitted or o.demo)]
+               and o.ready_at <= now and (permitted or o.demo or o.override)]
         return min(due, key=lambda o: (not o.demo, o.ready_at, o.id), default=None)
 
 
@@ -54,13 +56,16 @@ class Scheduler:
         for task in state.tasks:
             if not task.enabled:
                 continue
+            if any(o.task_id == task.id and o.id.startswith("quick:") for o in existing.values()):
+                continue
             for slot in task.schedule.slots(today):
                 key = f"{task.id}:{today.isoformat()}:{slot.strftime('%H%M')}"
                 due = self._clock.resolve(today, slot)
                 if key not in existing and due is not None and due <= now:
                     existing[key] = Occurrence(key, task.id, due, due)
         for key, occurrence in list(existing.items()):
-            if self._policy.expired(occurrence, now, state.settings):
+            waiting_quick = occurrence.id.startswith("quick:") and occurrence.status is Status.QUEUED
+            if not waiting_quick and self._policy.expired(occurrence, now, state.settings):
                 existing[key] = occurrence.finish(Status.EXPIRED)
             if (existing[key].status.terminal
                     and now - existing[key].ready_at > timedelta(days=2)):
@@ -101,12 +106,31 @@ class FocusPetService:
             self._repository.save(state)
             self._state = state
 
+    def preview_quick(self, phrase: str, lead: int = 0) -> QuickReminder:
+        return parse_reminder(phrase, self._clock, lead)
+
+    def quick_local_time(self, draft: QuickReminder):
+        return self._clock.local_date(draft.due), self._clock.local_time(draft.due)
+
+    def save_quick(self, draft: QuickReminder, override: bool = False, volume: int = 0) -> None:
+        if draft.due <= self.now:
+            raise ValueError("The preview time has passed. Preview again.")
+        day, at = self.quick_local_time(draft)
+        task = Task(draft.title, draft.title, Schedule(at.replace(second=0, microsecond=0), once_on=day))
+        occurrence = Occurrence(f"quick:{task.id}", task.id, draft.due, draft.due,
+                                override=override, cue_volume=volume)
+        self._commit(replace(self.state, tasks=self.state.tasks + (task,),
+                             occurrences=self.state.occurrences + (occurrence,)))
+
     def save_task(self, task: Task) -> None:
         tasks = [old for old in self.state.tasks if old.id != task.id] + [task]
         # Disabling cancels pending and active reminders, but preserves deduplication.
         occurrences = tuple(o.finish(Status.SKIPPED) if o.task_id == task.id
                             and not task.enabled and not o.status.terminal else o
                             for o in self.state.occurrences)
+        previous = next((t for t in self.state.tasks if t.id == task.id), None)
+        if previous and previous.schedule != task.schedule:
+            occurrences = tuple(o for o in occurrences if o.id != f"quick:{task.id}")
         self._commit(replace(self.state, tasks=tuple(tasks), occurrences=occurrences))
 
     def remove_task(self, task_id: str) -> None:
@@ -137,6 +161,8 @@ class FocusPetService:
         reminder = None
         if occurrence:
             if occurrence.status in {Status.QUEUED, Status.SNOOZED}:
+                if occurrence.id.startswith("quick:") and occurrence.status is Status.QUEUED:
+                    occurrence = replace(occurrence, ready_at=now)
                 occurrence = occurrence.present()
                 state = self._replace_occurrence(state, occurrence)
             task = next(t for t in state.tasks if t.id == occurrence.task_id)
@@ -206,6 +232,14 @@ class FocusPetService:
                 session = session.pause(self.now)
         self._commit(replace(self.state, current_action=current_action, return_note=next_action,
                              focus=session))
+
+    def replace_plan(self, actions: tuple[str, ...]) -> None:
+        self._commit(replace(self.state, plan=tuple(step.strip() for step in actions)))
+
+    def advance_plan(self) -> None:
+        if not self.state.plan:
+            raise ValueError("There is no current action.")
+        self.replace_plan(self.state.plan[1:])
 
     def capture_thought(self, text: str) -> None:
         self._commit(replace(self.state, thoughts=self.state.thoughts + (text.strip(),)))

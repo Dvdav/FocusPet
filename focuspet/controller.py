@@ -7,6 +7,8 @@ import time
 import tkinter as tk
 from typing import Callable
 
+from .sound import play_cue
+from .self_check import WorkSelfCheck
 from .animation import PetState, companion_state
 from .application import FocusPetService, Reminder
 from .desktop import DesktopPlacement, WindowPositioner
@@ -59,6 +61,8 @@ class DesktopController:
         self._shown:tuple|None=None
         self._pending:tuple[int,Reminder,float]|None=None
         self._token=0
+        self.self_check = WorkSelfCheck()
+        self._check_shown = False
         self._completion_until = 0.0
         self._hidden=False
         self._notice=False
@@ -81,6 +85,7 @@ class DesktopController:
         menu=tk.Menu(self.root,tearoff=False)
         menu.add_command(label="Settings / tasks",command=lambda:self.settings.show(0))
         menu.add_command(label="Focus / break",command=lambda:self.settings.show(1))
+        menu.add_command(label="Quick reminder", command=self.settings.quick_reminder)
         menu.add_command(label="Capture an idea", command=self.settings.show_ideas)
         menu.add_command(label="Quiet for 30 minutes",command=lambda:self._do(lambda:self.service.quiet(30)))
         menu.add_command(label="Resume reminders",command=lambda:self._do(lambda:self.service.quiet(None)))
@@ -123,9 +128,17 @@ class DesktopController:
             result=self.service.tick()
             self._error_reported=False
             self.settings.update_status()
+            show_check = self.self_check.update(
+                self.service.now, self.service.state.focus,
+                self.service.state.settings.work_self_checks and not self._hidden
+                and not self.service.state.quiet_until and not result.reminder)
+            if self._check_shown and not show_check:
+                self._check_shown = False
+                self.bubble.hide()
             if self._hidden:
                 return
             preferences = self.service.state.settings
+            self.pet.set_character(preferences.character)
             self.pet.set_large(preferences.large_pet)
             self.bubble.set_contrast(preferences.high_contrast)
             if not preferences.motion or (result.reminder and preferences.stationary_reminders):
@@ -144,6 +157,9 @@ class DesktopController:
                     self._shown=key
                     self.pet.set_state(PetState.REMINDING)
                     self._show_reminder(reminder)
+                    if (new_occurrence and reminder.occurrence.status is Status.PRESENTED
+                            and not self.service.state.quiet_until):
+                        play_cue(reminder.occurrence.cue_volume)
                     if new_occurrence and not preferences.stationary_reminders:
                         self._begin_placement(reminder)
             else:
@@ -158,6 +174,11 @@ class DesktopController:
                 self.pet.set_state(state)
                 if result.completed_focus:
                     self._show_finish(result.completed_focus.mode)
+                elif show_check:
+                    if not self._check_shown:
+                        self._check_shown = True
+                        self.bubble.show("Focus check-in", "Continue with your current action?",
+                                         [("Dismiss", self._dismiss_check)])
                 elif mode:
                     self._notice=False
                     self.bubble.hide()
@@ -171,6 +192,11 @@ class DesktopController:
                 self.bubble.hide()
                 self.settings.status.set("Local state could not be updated. Check the data folder; your file has not been replaced by defaults.")
                 self.pet.set_state(PetState.RESTING)
+
+    def _dismiss_check(self):
+        self.self_check.dismiss(self.service.now)
+        self._check_shown = False
+        self.bubble.hide()
 
     def _maybe_roam(self):
         state=self.service.state

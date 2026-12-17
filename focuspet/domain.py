@@ -121,8 +121,15 @@ class Occurrence:
     ready_at: datetime
     status: Status = Status.QUEUED
     demo: bool = False
+    override: bool = False
+    cue_volume: int = 0
 
     def __post_init__(self) -> None:
+        if type(self.cue_volume) is not int or not 0 <= self.cue_volume <= 100:
+            raise ValueError("Choose a volume from 0 to 100.")
+        if type(self.override) is not bool:
+            raise ValueError("Invalid reminder override.")
+
         if self.due_at.utcoffset() is None or self.ready_at.utcoffset() is None:
             raise ValueError("Occurrence timestamps must be timezone aware.")
 
@@ -167,11 +174,18 @@ class Settings:
     stationary_reminders: bool = False
     hide_focus_character: bool = False
     completion_star: bool = False
+    character: str = "Fox"
+    quick_shortcut: str = "Off"
+    work_self_checks: bool = False
 
     def __post_init__(self) -> None:
         if any(type(flag) is not bool for flag in (self.large_pet, self.high_contrast, self.stationary_reminders,
-                                                         self.hide_focus_character, self.completion_star)):
+                                                         self.hide_focus_character, self.completion_star, self.work_self_checks)):
             raise ValueError("Appearance preferences must be true or false.")
+        if self.quick_shortcut not in ("Off", "F6", "F8"):
+            raise ValueError("Invalid quick reminder shortcut.")
+        if not isinstance(self.character, str) or not 1 <= len(self.character) <= 64:
+            raise ValueError("Invalid character name.")
         if self.work_start >= self.work_end:
             raise ValueError("Work hours must start before they end.")
         for item, high, label in ((self.snooze_minutes, 120, "Snooze"),
@@ -250,8 +264,12 @@ class AppState:
     return_note: str = ""
     thoughts: tuple[str, ...] = ()
     current_action: str = ""
+    plan: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
+        if len(self.plan) > 30 or any(not isinstance(step, str) or not step.strip()
+                                      or len(step) > 240 for step in self.plan):
+            raise ValueError("Use up to 30 actions, each between 1 and 240 characters.")
         for label, text in (("Current action", self.current_action), ("Return note", self.return_note)):
             if not isinstance(text, str) or len(text) > 240:
                 raise ValueError(f"{label} is limited to 240 characters.")

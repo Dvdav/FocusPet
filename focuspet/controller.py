@@ -5,10 +5,12 @@ import queue
 import threading
 import time
 import tkinter as tk
+from tkinter import simpledialog
 from typing import Callable
 
 from .sound import play_cue
 from .self_check import WorkSelfCheck
+from .characters import CharacterCatalog
 from .animation import PetState, companion_state
 from .application import FocusPetService, Reminder
 from .desktop import DesktopPlacement, WindowPositioner
@@ -49,14 +51,14 @@ class DesktopController:
     TICK_MS=1000
     LOOKUP_LIMIT=2.0
 
-    def __init__(self,root:tk.Tk,service:FocusPetService,desktop:DesktopLocator):
+    def __init__(self,root:tk.Tk,service:FocusPetService,desktop:DesktopLocator,characters:CharacterCatalog):
         self.root,self.service,self.desktop=root,service,desktop
         self.worker=LookupWorker(desktop)
         self.bubble:ReminderWindow|None=None
         self.pet=PetWindow(root,desktop,self._menu,lambda:self.settings.show(),
-                           self._position_changed)
+                           self._position_changed, characters)
         self.bubble=ReminderWindow(root,desktop,self.pet)
-        self.settings=SettingsWindow(root,service,lambda:self.pet.point,self.refresh,self.show_pet)
+        self.settings=SettingsWindow(root,service,lambda:self.pet.point,self.refresh,self.show_pet,characters)
         self.current:Reminder|None=None
         self._shown:tuple|None=None
         self._pending:tuple[int,Reminder,float]|None=None
@@ -234,6 +236,13 @@ class DesktopController:
         if self.service.state.settings.completion_star:
             self._completion_until = time.monotonic() + 2
 
+    def _choose_snooze(self, identifier: str) -> None:
+        minutes = simpledialog.askinteger("Defer this reminder", "Minutes (1–120)",
+                                          parent=self.bubble.window, minvalue=1, maxvalue=120,
+                                          initialvalue=self.service.state.settings.snooze_minutes)
+        if minutes is not None:
+            self._do(lambda: self.service.snooze(identifier, minutes))
+
     def _show_reminder(self,reminder:Reminder):
         occurrence=reminder.occurrence
         identifier=occurrence.id
@@ -245,7 +254,9 @@ class DesktopController:
         actions.extend([("Done",lambda:self._do(lambda:self._complete_task(identifier))),
                         (f"Later · {self.service.state.settings.snooze_minutes} min",
                          lambda:self._do(lambda:self.service.snooze(identifier))),
-                        ("Skip",lambda:self._do(lambda:self.service.finish(identifier,False)))])
+                        ("Skip",lambda:self._do(lambda:self.service.finish(identifier,False))),
+                        ("Choose delay…",lambda:self._choose_snooze(identifier)),
+                        ("Dismiss",lambda:self._do(lambda:self.service.dismiss(identifier)))])
         prompt=("You're working on this. " if started else "")+task.first_step
         self.bubble.show(task.title,prompt,actions)
 

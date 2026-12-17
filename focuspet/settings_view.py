@@ -1,11 +1,13 @@
 """User-initiated settings, task editor and focus controls."""
 from __future__ import annotations
 
+import os
 import tkinter as tk
 from tkinter import messagebox, ttk
 from typing import Callable
 
-from .characters import CHARACTERS, create_renderer, resolve_character
+from .voice import VoiceCapture
+from .characters import CharacterCatalog
 from .animation import PetState
 from .application import FocusPetService
 from .domain import FocusMode, Point, Schedule, Settings, Target, Task
@@ -17,7 +19,8 @@ DAYS = ("Mon","Tue","Wed","Thu","Fri","Sat","Sun")
 class SettingsWindow:
     def __init__(self, root: tk.Tk, service: FocusPetService,
                  pet_position: Callable[[], Point], changed: Callable[[], None],
-                 show_pet: Callable[[], None]):
+                 show_pet: Callable[[], None], characters: CharacterCatalog):
+        self.characters = characters
         self.root, self.service, self.pet_position, self.changed = root, service, pet_position, changed
         self.window = tk.Toplevel(root)
         self.window.withdraw()
@@ -89,7 +92,59 @@ class SettingsWindow:
                         variable=override).pack(anchor="w", padx=10)
         status = tk.StringVar(value="Otherwise the reminder waits until reminders are allowed.")
         ttk.Label(dialog, textvariable=status, wraplength=360).pack(anchor="w", padx=10)
+        capture = VoiceCapture()
+        poll_timer = None
+        original = ""
+        def stop_capture():
+            nonlocal poll_timer
+            if poll_timer is not None:
+                dialog.after_cancel(poll_timer)
+                poll_timer = None
+            capture.cancel()
+
+        def poll_voice():
+            nonlocal poll_timer
+            poll_timer = None
+            try:
+                text = capture.poll()
+                if text is None:
+                    poll_timer = dialog.after(150, poll_voice)
+                    return
+                if phrase.get() == original:
+                    phrase.set((original + " " + text).strip())
+                    status.set("Review and edit the text before previewing.")
+                else:
+                    status.set("Your typed edits were kept. Dictate again to append.")
+            except (ValueError, OSError) as exc:
+                status.set(str(exc) if isinstance(exc, ValueError) else "Cannot access local dictation.")
+            voice_button.configure(text="Dictate")
+
+        def toggle_voice():
+            nonlocal original
+            if capture.process is not None:
+                stop_capture()
+                voice_button.configure(text="Dictate")
+                status.set("Dictation cancelled.")
+                return
+            try:
+                capture.start()
+            except (ValueError, OSError) as exc:
+                status.set(str(exc) if isinstance(exc, ValueError) else "Cannot start local dictation.")
+                return
+            original = phrase.get()
+            status.set("Listening for one phrase…")
+            voice_button.configure(text="Cancel dictation")
+            poll_voice()
+
+        if os.name == "nt":
+            voice_button = ttk.Button(dialog, text="Dictate", command=toggle_voice)
+            voice_button.pack(anchor="w", padx=10)
+        dialog.bind("<Destroy>", lambda event: stop_capture() if event.widget is dialog else None)
+
         def preview():
+            if capture.process is not None:
+                status.set("Finish or cancel dictation before previewing.")
+                return
             try:
                 draft = self.service.preview_quick(phrase.get(), int(lead.get() or "0"))
                 day, at = self.service.quick_local_time(draft)
@@ -404,7 +459,7 @@ class SettingsWindow:
         preview_panel.grid(row=0, column=2, rowspan=11, sticky="ne")
         ttk.Label(preview_panel, text="Character").pack()
         self.character = tk.StringVar()
-        picker = ttk.Combobox(preview_panel, textvariable=self.character, values=tuple(CHARACTERS),
+        picker = ttk.Combobox(preview_panel, textvariable=self.character, values=self.characters.names,
                               state="readonly", width=12)
         picker.pack()
         self.shortcut = tk.StringVar()
@@ -461,11 +516,14 @@ class SettingsWindow:
         rating.grid(row=14,column=0,columnspan=2,sticky="w")
         ttk.Button(rating,text="Helpful",command=lambda:self._run(lambda:self.service.record_feedback(True),"Feedback saved.")).pack(side="left")
         ttk.Button(rating,text="Distracting",command=lambda:self._run(lambda:self.service.record_feedback(False),"Feedback saved.")).pack(side="left",padx=5)
+        ttk.Button(rating,text="Start comparison",command=lambda:self._run(self.service.start_feedback_trial,
+                   "Baseline saved. Trial counts start now.")).pack(side="left",padx=5)
         ttk.Button(rating,text="Clear feedback",command=lambda:self._run(self.service.clear_feedback,"Feedback cleared.")).pack(side="left")
         ttk.Label(panel,text="All settings remain on this computer. Feedback is optional and is not a clinical measure.",wraplength=590).grid(row=15,column=0,columnspan=2,sticky="w",pady=8)
 
     def _preview_character(self) -> None:
-        create_renderer(self.character.get(), self.preview).draw(PetState.IDLE)
+        self.preview_renderer = self.characters.create(self.character.get(), self.preview)
+        self.preview_renderer.draw(PetState.IDLE)
 
     def _load_preferences(self) -> None:
         settings=self.service.state.settings
@@ -477,7 +535,7 @@ class SettingsWindow:
         self.speed_var.set(str(settings.movement_speed))
         self.fps_var.set(str(settings.frame_rate))
         self.shortcut.set(settings.quick_shortcut)
-        self.character.set(resolve_character(settings.character))
+        self.character.set(self.characters.resolve(settings.character))
         self._preview_character()
         self.work_self_checks.set(settings.work_self_checks)
         self.hide_focus_character.set(settings.hide_focus_character)
@@ -513,8 +571,16 @@ class SettingsWindow:
         else:
             self.focus_status.set("No focus session")
         state=self.service.state
-        self.feedback_status.set(f"Local feedback: {state.feedback.helpful} helpful · {state.feedback.distracting} distracting"
-                                 if state.settings.feedback_enabled else "Feedback is off")
+        if state.settings.feedback_enabled:
+            def summary(counts):
+                return (f"{counts.done} done · {counts.later} later · {counts.skipped} skipped · "
+                        f"{counts.helpful} helpful · {counts.distracting} distracting")
+            lines = [summary(state.feedback)]
+            if state.feedback_baseline is not None:
+                lines = ["Baseline: " + summary(state.feedback_baseline), "Trial: " + lines[0]]
+            self.feedback_status.set("\n".join(lines))
+        else:
+            self.feedback_status.set("Feedback is off")
 
     def show(self, tab: int | None=None) -> None:
         if tab is not None:

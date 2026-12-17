@@ -101,7 +101,9 @@ class StateCodec:
             raise ValueError("Invalid saved work plan.")
         return AppState(tasks, occurrences, settings, cls._datetime(value["quiet_until"]), focus,
                         Feedback(**value["feedback"]), value["return_note"], tuple(thoughts),
-                        current_action=value.get("current_action", ""), plan=tuple(plan))
+                        current_action=value.get("current_action", ""), plan=tuple(plan),
+                        feedback_baseline=Feedback(**value["feedback_baseline"])
+                        if value.get("feedback_baseline") is not None else None)
 
 
 class JsonStateRepository:

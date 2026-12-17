@@ -1,5 +1,6 @@
 """Offline preflight for version 1 character art packs."""
 import argparse
+from dataclasses import dataclass
 import json
 from pathlib import Path
 import re
@@ -58,7 +59,14 @@ def _check_png(data: bytes) -> tuple[int, int]:
     raise ValueError("Incomplete PNG frame.")
 
 
-def validate_pack(folder: Path) -> str:
+@dataclass(frozen=True)
+class SkinPack:
+    name: str
+    frames: dict[str, list[str]]
+    images: dict[str, bytes]
+
+
+def load_pack(folder: Path) -> SkinPack:
     folder = folder.resolve(strict=True)
     manifest = json.loads(_read(folder, "skin.json", 16384).decode("utf-8"))
     if not isinstance(manifest, dict) or set(manifest) != {"version", "name", "frames"}:
@@ -86,13 +94,19 @@ def validate_pack(folder: Path) -> str:
         raise ValueError("Use at most 32 distinct frames.")
     remaining = 2 * 1024 * 1024
     dimensions = set()
+    images = {}
     for filename in files:
         data = _read(folder, filename, min(remaining, 300 * 1024))
         remaining -= len(data)
         dimensions.add(_check_png(data))
+        images[filename] = data
     if len(dimensions) != 1:
         raise ValueError("All frames must have the same dimensions.")
-    return name
+    return SkinPack(name, frames, images)
+
+
+def validate_pack(folder: Path) -> str:
+    return load_pack(folder).name
 
 
 if __name__ == "__main__":

@@ -36,6 +36,26 @@ class PackTests(unittest.TestCase):
             with self.subTest(frames=frames), self.assertRaises(ValueError):
                 self.check(frames)
 
+    def test_installed_selection_and_removal(self):
+        from focuspet.characters import CharacterCatalog, SpriteRenderer
+        from focuspet.storage import StateCodec, default_state
+        from dataclasses import replace
+        from unittest.mock import Mock
+
+        root = self.folder
+        self.folder = root / "cloud"
+        self.folder.mkdir()
+        self.frame.rename(self.folder / "cloud.png")
+        self.check({"idle": ["cloud.png"]})
+        catalog = CharacterCatalog(root)
+        state = default_state()
+        state = replace(state, settings=replace(state.settings, character="Cloud"))
+        selected = StateCodec.decode(StateCodec.encode(state)).settings.character
+        self.assertIn(selected, catalog.names)
+        self.assertIsInstance(catalog.create(selected, Mock()), SpriteRenderer)
+        (self.folder / "skin.json").unlink()
+        self.assertEqual(CharacterCatalog(root).resolve(selected), "Fox")
+
     def test_invalid_frame(self):
         for data in (png()[:-1], png() + b"x", png(b"x" * 10000), png(b"\x05abcd"),
                      bytes(301 * 1024)):

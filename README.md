@@ -92,10 +92,16 @@ In **Preferences**, preview the fox or blue alien and save your selection. With 
 
 Choose **Quick reminder** in the pet menu. Type “Meeting in 10 minutes” or “Напомни про встречу завтра в 09:00”, preview the exact local date and time, then confirm. Lead minutes move the cue earlier. By default it is silent and waits through quiet time, focus and closed work hours. Each reminder offers a visual override and optional Windows sound volume. Quiet mode always suppresses sound. Use the Tasks tab to edit or delete the resulting task. Preferences offers an optional F6 or F8 shortcut while Settings is active.
 
+With optional feedback enabled, Preferences counts explicit Done, Later and Skip actions on regular reminders, plus your Helpful and Distracting ratings. **Start comparison** saves the current counts as a baseline and starts fresh trial counts. Choose periods of similar length and task load, and change a preference yourself if you want to compare it. Clearing feedback or switching it off erases both periods.
+
+On a reminder card, **Later** uses your usual delay. **Choose delay…** sets 1–120 minutes for this occurrence. **Dismiss** closes this occurrence and preserves future reminders, without counting it as Done or Skip.
+
+On Windows, **Dictate** in Quick reminder listens for one phrase using the installed Windows desktop speech recognizer and default microphone. Review or erase the editable text, then preview and explicitly save. Cancel dictation or close the dialog to discard pending recognition. FocusPet writes no audio files. Typed input remains available when the recognizer, microphone or approved Windows PowerShell is unavailable. Language support depends on the installed recognizer.
+
 ## Initial milestone and limitations
 
 The initial source milestone includes scheduling, settings, reminders, a pet overlay, movement, focus and break sessions, optional feedback, a Windows locator adapter, and local persistence. Automated tests cover the domain/application, geometry, storage and motion. The development environment is headless Linux: visual layout, focus behavior, Windows taskbar discovery, mixed-DPI handling, and executable packaging remain **unverified on real Windows 11**. Manual anchoring is the fallback; all pet animation is optional. Read [known limitations and validation](docs/windows-validation.md).
 
 See the [GitHub issue backlog](https://github.com/Dvdav/FocusPet/issues). The English interface and Tkinter first implementation are deliberate initial decisions; additional languages and other renderers can be added later. No third-party art is included. A repository license has not yet been selected by its owner.
 
-For the proposed local character art format and offline validation command, see [Local character art packs](docs/skin-packs.md).
+For local character installation and the offline validation command, see [Local character art packs](docs/skin-packs.md).

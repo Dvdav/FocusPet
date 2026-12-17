@@ -47,6 +47,16 @@ class StorageTests(unittest.TestCase):
         del document["state"]["current_action"]
         self.assertEqual(StateCodec.decode(document), replace(state, current_action=""))
 
+    def test_feedback_comparison_roundtrip_and_old_counters(self):
+        from focuspet.domain import Feedback
+        state = replace(default_state(), feedback=Feedback(skipped=2),
+                        feedback_baseline=Feedback(helpful=1, done=3))
+        document = StateCodec.encode(state)
+        self.assertEqual(StateCodec.decode(document), state)
+        del document["state"]["feedback_baseline"]
+        document["state"]["feedback"] = {"helpful": 2, "distracting": 1}
+        self.assertEqual(StateCodec.decode(document).feedback, Feedback(2, 1))
+
     def test_roundtrip(self):
         task=replace(default_state().tasks[0],enabled=True,target=Target("Mail",Point(-100,500)),
                      schedule=Schedule(time(9),once_on=date(2026,12,17)))

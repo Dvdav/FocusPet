@@ -191,6 +191,33 @@ class AppTests(unittest.TestCase):
         other=FocusPetService(self.repo,self.clock)
         self.assertIsNone(other.tick().reminder)
 
+    def test_custom_delay_does_not_change_default(self):
+        item = self.tick().occurrence
+        original = self.app.state
+        for invalid in (0, 121, 1.5, True):
+            with self.assertRaises(ValueError):
+                self.app.snooze(item.id, invalid)
+        self.assertEqual(self.app.state, original)
+        self.app.snooze(item.id, 17)
+        self.clock.advance(16)
+        self.assertIsNone(self.tick())
+        self.clock.advance(1)
+        self.assertEqual(self.tick().occurrence.id, item.id)
+        self.assertEqual(self.app.state.settings, original.settings)
+
+    def test_dismiss_is_terminal_for_this_slot_only(self):
+        self.app.configure(replace(self.app.state.settings, feedback_enabled=True))
+        item = self.tick().occurrence
+        self.app.start(item.id)
+        self.app.dismiss(item.id)
+        self.assertEqual(self.app.state.occurrences[0].status, Status.DISMISSED)
+        self.assertEqual(self.app.state.feedback.skipped, 0)
+        self.assertIsNone(FocusPetService(self.repo, self.clock).tick().reminder)
+        with self.assertRaises(ValueError):
+            self.app.dismiss(item.id)
+        self.clock.advance(24 * 60)
+        self.assertNotEqual(self.tick().occurrence.id, item.id)
+
     def test_started_snooze_and_return(self):
         reminder=self.tick()
         self.app.start(reminder.occurrence.id)
@@ -297,6 +324,32 @@ class AppTests(unittest.TestCase):
         self.assertEqual(self.app.state.feedback.helpful,1)
         self.app.configure(replace(self.app.state.settings,feedback_enabled=False))
         self.assertEqual(self.app.state.feedback.helpful,0)
+
+    def test_action_counts_and_comparison(self):
+        self.app.configure(replace(self.app.state.settings, feedback_enabled=True))
+        occurrence = self.tick().occurrence
+        self.app.snooze(occurrence.id, 5)
+        self.clock.advance(5)
+        self.tick()
+        self.app.finish(occurrence.id, True)
+        self.app.record_feedback(True)
+        self.app.start_feedback_trial()
+        baseline = self.app.state.feedback_baseline
+        self.assertEqual((baseline.done, baseline.later, baseline.helpful), (1, 1, 1))
+        with self.assertRaises(ValueError):
+            self.app.start_feedback_trial()
+        self.clock.advance(24 * 60)
+        occurrence = self.tick().occurrence
+        self.repo.fail = True
+        with self.assertRaises(OSError):
+            self.app.finish(occurrence.id, False)
+        self.assertEqual(self.app.state.feedback.skipped, 0)
+        self.repo.fail = False
+        self.app.finish(occurrence.id, False)
+        self.assertEqual(self.app.state.feedback.skipped, 1)
+        self.app.configure(replace(self.app.state.settings, feedback_enabled=False))
+        self.assertIsNone(self.app.state.feedback_baseline)
+        self.assertEqual(self.app.state.feedback.skipped, 0)
 
     def test_failed_write_does_not_commit_memory_state(self):
         self.repo.fail=True

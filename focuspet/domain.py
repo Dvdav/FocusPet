@@ -17,11 +17,12 @@ class Status(str, Enum):
     SNOOZED = "snoozed"
     DONE = "done"
     SKIPPED = "skipped"
+    DISMISSED = "dismissed"
     EXPIRED = "expired"
 
     @property
     def terminal(self) -> bool:
-        return self in {Status.DONE, Status.SKIPPED, Status.EXPIRED}
+        return self in {Status.DONE, Status.SKIPPED, Status.DISMISSED, Status.EXPIRED}
 
 
 @dataclass(frozen=True, slots=True)
@@ -146,13 +147,13 @@ class Occurrence:
     def snooze(self, now: datetime, minutes: int) -> Self:
         if self.status not in {Status.PRESENTED, Status.STARTED}:
             raise ValueError("Only an active task can be deferred.")
-        if not 1 <= minutes <= 120:
+        if type(minutes) is not int or not 1 <= minutes <= 120:
             raise ValueError("Snooze must be between 1 and 120 minutes.")
         return replace(self, status=Status.SNOOZED,
                        ready_at=now + timedelta(minutes=minutes))
 
     def finish(self, status: Status) -> Self:
-        if self.status.terminal or status not in {Status.DONE, Status.SKIPPED, Status.EXPIRED}:
+        if self.status.terminal or status not in {Status.DONE, Status.SKIPPED, Status.DISMISSED, Status.EXPIRED}:
             raise ValueError("Unsupported terminal transition.")
         return replace(self, status=status)
 
@@ -253,9 +254,13 @@ class FocusSession:
 class Feedback:
     helpful: int = 0
     distracting: int = 0
+    done: int = 0
+    later: int = 0
+    skipped: int = 0
 
     def __post_init__(self) -> None:
-        if min(self.helpful, self.distracting) < 0:
+        counts = (self.helpful, self.distracting, self.done, self.later, self.skipped)
+        if any(type(n) is not int or n < 0 for n in counts):
             raise ValueError("Feedback counts cannot be negative.")
 
 
@@ -271,6 +276,7 @@ class AppState:
     thoughts: tuple[str, ...] = ()
     current_action: str = ""
     plan: tuple[str, ...] = ()
+    feedback_baseline: Feedback | None = None
 
     def __post_init__(self) -> None:
         if len(self.plan) > 30 or any(not isinstance(step, str) or not step.strip()

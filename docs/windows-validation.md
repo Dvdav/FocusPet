@@ -30,7 +30,11 @@ Use a non-sensitive test profile and an organization-approved environment:
 
 - [ ] Create a quick reminder with the menu and the configured Settings shortcut. Check the preview and cancel path. With a quiet test environment, try volumes 0 and 20, quiet mode with override, and an unavailable audio device. Confirm the visual card stays usable.
 
+- [ ] With the network disconnected and a permitted installed speech language, open Quick reminder and click Dictate. Speak one phrase, edit it and cancel the dialog. Check that the reminder list is unchanged. Repeat and explicitly save, then delete the task. Try Cancel dictation mid-phrase, closing the dialog while listening, silence, denied microphone permission and unavailable recognition. Verify typing works throughout and the recognition process exits.
+
 ### Companion routes and characters
+
+- [ ] Install a validated local pack, preview it, save it and restart. Check transparency, normal and larger sizes, idle fallback for missing poses and the focus menu button. Remove the pack and restart to verify the fox returns.
 
 - [ ] Arrange two monitors above a third, with the lower monitor straddling their shared boundary. Save manual anchors on each upper monitor and request test reminders from below. Check climbing, descending and landing on each side, including negative coordinates and unequal DPI.
 - [ ] Test a horizontal crossing, then leave a gap between displays. The pet should relocate immediately across a gap. Disable motion and repeat with touching displays. Disconnect the destination monitor during travel and verify that the pet and reminder remain accessible.

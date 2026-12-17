@@ -38,6 +38,8 @@ stateDiagram-v2
     Presented --> Done
     Started --> Done
     Started --> Skipped
+    Presented --> Dismissed
+    Started --> Dismissed
     Presented --> Skipped
     Queued --> Expired
     Snoozed --> Expired

@@ -7,7 +7,7 @@ import tkinter as tk
 from typing import Callable
 
 from .topology import route
-from .characters import create_renderer, resolve_character
+from .characters import CharacterCatalog
 from .animation import FrameClock, Movement, PetState
 from .desktop import DesktopPlacement, WindowPositioner
 from .domain import Point
@@ -26,7 +26,8 @@ class PetWindow:
 
     def __init__(self, root: tk.Tk, desktop: DesktopLocator,
                  on_menu: Callable[[tk.Event], None], on_settings: Callable[[], None],
-                 position_changed: Callable[[], None]):
+                 position_changed: Callable[[], None], characters: CharacterCatalog):
+        self.characters = characters
         self.root, self.desktop = root, desktop
         self.position_changed = position_changed
         self.state = PetState.IDLE
@@ -47,7 +48,7 @@ class PetWindow:
                                 takefocus=False, cursor="hand2")
         self.canvas.pack()
         self.character = "Fox"
-        self.renderer = create_renderer(self.character, self.canvas)
+        self.renderer = self.characters.create(self.character, self.canvas)
         self.renderer.draw(self.state)
         self.window.geometry(f"{self.width}x{self.height}+0+0")
         self.window.update_idletasks()
@@ -77,10 +78,10 @@ class PetWindow:
         self.position_changed()
 
     def set_character(self, name: str) -> None:
-        name = resolve_character(name)
+        name = self.characters.resolve(name)
         if name != self.character:
             scale = self.renderer.scale
-            self.renderer = create_renderer(name, self.canvas)
+            self.renderer = self.characters.create(name, self.canvas)
             self.character = name
             self.renderer.scale = scale
             self.renderer.draw(self.state)

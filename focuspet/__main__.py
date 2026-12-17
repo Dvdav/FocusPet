@@ -10,6 +10,7 @@ from tkinter import messagebox
 
 from .application import FocusPetService
 from .clock import SystemClock
+from .characters import CharacterCatalog
 from .controller import DesktopController
 from .desktop import StaticDesktop, WindowsDesktop, WindowPositioner
 from .domain import Rect
@@ -35,7 +36,7 @@ def main() -> int:
             service=FocusPetService(repository,SystemClock())
             fallback=StaticDesktop(lambda:Rect(0,0,root.winfo_screenwidth(),root.winfo_screenheight()))
             desktop=WindowsDesktop(fallback) if os.name=="nt" else fallback
-            controller=DesktopController(root,service,desktop)
+            controller=DesktopController(root,service,desktop,CharacterCatalog(state_path.parent / "skins"))
             root.protocol("WM_DELETE_WINDOW",controller.close)
             root.mainloop()
     except (ValueError,OSError,RuntimeError) as error:

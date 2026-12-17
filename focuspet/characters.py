@@ -1,6 +1,9 @@
 """Original canvas characters and the built-in renderer registry."""
 from __future__ import annotations
 
+from pathlib import Path
+from math import ceil
+from .skin_pack import SkinPack, load_pack
 from typing import TYPE_CHECKING, Callable, Protocol
 
 from .animation import PetState
@@ -124,3 +127,70 @@ def resolve_character(name: str) -> str:
 
 def create_renderer(name: str, canvas: tk.Canvas) -> CharacterRenderer:
     return CHARACTERS[resolve_character(name)](canvas)
+
+class SpriteRenderer:
+    def __init__(self, canvas: tk.Canvas, pack: SkinPack):
+        self.canvas = canvas
+        self.pack = pack
+        self.scale = 1.0
+        self.images = {}
+        self.fallback = FoxRenderer(canvas)
+
+    def draw(self, state: PetState, frame: int = 0) -> None:
+        import tkinter as tk
+
+        self.fallback.scale = self.scale
+        if state is PetState.MENU_ONLY:
+            self.fallback.draw(state)
+            return
+        sequence = self.pack.frames.get(state.value, self.pack.frames["idle"])
+        filename = sequence[frame % len(sequence)]
+        key = (filename, self.scale)
+        if key not in self.images:
+            try:
+                source = tk.PhotoImage(master=self.canvas, data=self.pack.images[filename], format="png")
+                zoom = 3 if self.scale > 1 else 2
+                sample = max(2, ceil(zoom * source.width() / (112 * self.scale)),
+                             ceil(zoom * source.height() / (102 * self.scale)))
+                self.images[key] = source.zoom(zoom).subsample(sample)
+            except tk.TclError:
+                self.images[key] = None
+        image = self.images[key]
+        if image is None:
+            self.fallback.draw(state, frame)
+            return
+        self.canvas.delete("all")
+        self.canvas.create_image(56 * self.scale, 51 * self.scale, image=image)
+
+
+class CharacterCatalog:
+    def __init__(self, folder: Path):
+        self.packs = {}
+        try:
+            if folder.is_symlink() or folder.resolve() != folder.parent.resolve() / folder.name:
+                return
+            for child in folder.iterdir():
+                if len(self.packs) >= 8:
+                    break
+                if child.is_symlink() or not child.is_dir() or child.resolve().parent != folder.resolve():
+                    continue
+                try:
+                    pack = load_pack(child)
+                except (ValueError, OSError, RecursionError):
+                    continue
+                if pack.name not in CHARACTERS:
+                    self.packs.setdefault(pack.name, pack)
+        except OSError:
+            pass
+
+    @property
+    def names(self) -> tuple[str, ...]:
+        return (*CHARACTERS, *self.packs)
+
+    def resolve(self, name: str) -> str:
+        return name if name in self.packs else resolve_character(name)
+
+    def create(self, name: str, canvas: tk.Canvas) -> CharacterRenderer:
+        if name in self.packs:
+            return SpriteRenderer(canvas, self.packs[name])
+        return create_renderer(name, canvas)

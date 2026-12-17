@@ -140,7 +140,8 @@ class FocusPetService:
 
     def configure(self, settings: Settings) -> None:
         feedback = self.state.feedback if settings.feedback_enabled else Feedback()
-        self._commit(replace(self.state, settings=settings, feedback=feedback))
+        self._commit(replace(self.state, settings=settings, feedback=feedback,
+                             feedback_baseline=self.state.feedback_baseline if settings.feedback_enabled else None))
 
     def _replace_occurrence(self, state: AppState, occurrence: Occurrence) -> AppState:
         return replace(state, occurrences=tuple(
@@ -192,11 +193,25 @@ class FocusPetService:
 
     def finish(self, occurrence_id: str, done: bool) -> None:
         status = Status.DONE if done else Status.SKIPPED
-        self._commit(self._replace_occurrence(self.state, self._active(occurrence_id).finish(status)))
+        self._record_action(self._active(occurrence_id).finish(status))
+
+    def dismiss(self, occurrence_id: str) -> None:
+        occurrence = self._active(occurrence_id).finish(Status.DISMISSED)
+        self._commit(self._replace_occurrence(self.state, occurrence))
 
     def snooze(self, occurrence_id: str, minutes: int | None = None) -> None:
         duration = self.state.settings.snooze_minutes if minutes is None else minutes
-        self._commit(self._replace_occurrence(self.state, self._active(occurrence_id).snooze(self.now, duration)))
+        self._record_action(self._active(occurrence_id).snooze(self.now, duration))
+
+    def _record_action(self, occurrence: Occurrence) -> None:
+        state = self._replace_occurrence(self.state, occurrence)
+        if state.settings.feedback_enabled and not occurrence.demo:
+            old = state.feedback
+            counts = replace(old, done=old.done + (occurrence.status is Status.DONE),
+                             skipped=old.skipped + (occurrence.status is Status.SKIPPED),
+                             later=old.later + (occurrence.status is Status.SNOOZED))
+            state = replace(state, feedback=counts)
+        self._commit(state)
 
     def quiet(self, minutes: int | None) -> None:
         if minutes is not None and not 1 <= minutes <= 480:
@@ -254,8 +269,15 @@ class FocusPetService:
         if not self.state.settings.feedback_enabled:
             raise ValueError("Enable optional feedback first.")
         old = self.state.feedback
-        self._commit(replace(self.state, feedback=Feedback(old.helpful + int(helpful),
-                                                           old.distracting + int(not helpful))))
+        self._commit(replace(self.state, feedback=replace(old, helpful=old.helpful + int(helpful),
+                                                  distracting=old.distracting + int(not helpful))))
+
+    def start_feedback_trial(self) -> None:
+        if not self.state.settings.feedback_enabled:
+            raise ValueError("Enable optional feedback first.")
+        if self.state.feedback_baseline is not None:
+            raise ValueError("Clear feedback before starting a new comparison.")
+        self._commit(replace(self.state, feedback_baseline=self.state.feedback, feedback=Feedback()))
 
     def clear_feedback(self) -> None:
-        self._commit(replace(self.state, feedback=Feedback()))
+        self._commit(replace(self.state, feedback=Feedback(), feedback_baseline=None))

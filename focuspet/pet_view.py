@@ -112,8 +112,10 @@ class PetWindow:
 
     def move_to(self, point: Point, animated: bool, arrived: Callable[[], None] | None = None) -> None:
         self.cancel_motion()
-        destination = DesktopPlacement(self.desktop.work_areas()).clamp(point,self.width,self.height)
         self._layout = self.desktop.displays()
+        self._route_size = self.width, self.height
+        placement = DesktopPlacement(tuple(display.work for display in self._layout))
+        destination = placement.clamp(point, self.width, self.height)
         legs = route(self._layout, self.point, destination, self.width, self.height) if animated else ()
         if not legs or self.point == destination:
             self._place(destination)
@@ -182,12 +184,16 @@ class PetWindow:
         self._place(Point(event.x_root-self._drag_offset.x,event.y_root-self._drag_offset.y))
 
     def ensure_visible(self) -> None:
-        if self._movement and self.desktop.displays() != self._layout:
-            self.cancel_motion()
-        if not self._movement:
-            point = DesktopPlacement(self.desktop.work_areas()).clamp(self.point,self.width,self.height)
-            if point != self.point:
-                self._place(point)
+        if self._movement:
+            displays = self.desktop.displays()
+            if (set(displays) != set(self._layout)
+                    or self._route_size != (self.width, self.height)):
+                # Preserve the arrival action when replacing an obsolete route.
+                self.move_to(self._destination, True, self._arrived)
+            return
+        point = DesktopPlacement(self.desktop.work_areas()).clamp(self.point,self.width,self.height)
+        if point != self.point:
+            self._place(point)
 
 
 class ReminderWindow:

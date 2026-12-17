@@ -38,6 +38,33 @@ class MotionInterruptTests(unittest.TestCase):
         self.pet.root.after_cancel.assert_called_once()
         self.assertEqual(self.pet.state, PetState.REMINDING)
 
+    def test_disconnect_retargets_closest_visible_point(self):
+        remaining = Rect(-1000, 0, 0, 800)
+        self.pet.desktop.displays.return_value = (Display(remaining, remaining),)
+        self.pet.desktop.work_areas.return_value = (remaining,)
+        self.pet.ensure_visible()
+        self.pet._place.assert_called_with(Point(-self.pet.width, 300))
+        self.pet.root.after_cancel.assert_called_once()
+        self.arrived.assert_called_once_with()
+        self.assertIsNone(self.pet._movement)
+
+    def test_reordered_monitors_keep_route_and_resizing_replans(self):
+        original, = self.pet.desktop.displays.return_value
+        other = Rect(1000, 0, 1800, 800)
+        layout = (original, Display(other, other))
+        self.pet.desktop.displays.return_value = layout
+        self.pet.ensure_visible()
+        self.pet.root.after_cancel.reset_mock()
+        self.pet.desktop.displays.return_value = layout[::-1]
+        self.pet.ensure_visible()
+        self.pet.root.after_cancel.assert_not_called()
+        self.pet.width, self.pet.height = 168, 153
+        self.pet.ensure_visible()
+        self.pet.root.after_cancel.assert_called_once()
+        self.arrived.assert_not_called()
+        self.pet.finish_motion()
+        self.arrived.assert_called_once_with()
+
     def test_cancel_discards_destination_and_callback(self):
         self.pet.cancel_motion()
         self.pet.finish_motion()

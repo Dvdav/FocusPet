@@ -1,0 +1,54 @@
+from dataclasses import replace
+from datetime import date, datetime, time, timezone
+import json
+from pathlib import Path
+import tempfile
+import unittest
+
+from focuspet.domain import FocusMode, FocusSession, Occurrence, Point, Schedule, Target
+from focuspet.instance import InstanceLock
+from focuspet.storage import JsonStateRepository, StateCodec, default_state
+
+NOW=datetime(2026,12,17,9,0,tzinfo=timezone.utc)
+
+
+class StorageTests(unittest.TestCase):
+    def test_default_examples_opt_in(self):
+        state=default_state()
+        self.assertTrue(state.tasks)
+        self.assertTrue(all(not t.enabled for t in state.tasks))
+
+    def test_roundtrip(self):
+        task=replace(default_state().tasks[0],enabled=True,target=Target("Mail",Point(-100,500)),
+                     schedule=Schedule(time(9),once_on=date(2026,12,17)))
+        state=replace(default_state(),tasks=(task,),focus=FocusSession.begin(FocusMode.WORK,NOW,25,"note"),
+                      occurrences=(Occurrence("key",task.id,NOW,NOW).present(),))
+        self.assertEqual(StateCodec.decode(StateCodec.encode(state)),state)
+
+    def test_atomic_save_and_corrupt_state_preserved(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path=Path(folder)/"state.json"
+            repo=JsonStateRepository(path)
+            repo.save(default_state())
+            self.assertEqual(repo.load(),default_state())
+            self.assertEqual(list(Path(folder).iterdir()),[path])
+            path.write_text("invalid json",encoding="utf-8")
+            with self.assertRaises(ValueError):
+                repo.load()
+            self.assertEqual(path.read_text(encoding="utf-8"),"invalid json")
+
+    def test_unknown_schema_rejected(self):
+        doc=StateCodec.encode(default_state())
+        doc["version"]=999
+        with self.assertRaises(ValueError):
+            StateCodec.decode(doc)
+
+    def test_instance_lock_prevents_second_writer(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path=Path(folder)/"instance.lock"
+            with InstanceLock(path):
+                with self.assertRaises(RuntimeError):
+                    with InstanceLock(path):
+                        self.fail("A second process lock should be rejected.")
+            with InstanceLock(path):
+                pass

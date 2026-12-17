@@ -1,0 +1,2 @@
+# Optional automatic Windows taskbar location.
+pywinauto==0.6.9; sys_platform == "win32"

@@ -1,0 +1,237 @@
+from dataclasses import replace
+from datetime import date, datetime, time, timedelta, timezone
+import unittest
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+from focuspet.application import FocusPetService
+from focuspet.domain import AppState, FocusMode, Schedule, Settings, Status, Task
+
+UTC=timezone.utc
+NOW=datetime(2026,12,17,9,0,tzinfo=UTC)
+
+
+class FakeClock:
+    def __init__(self,now=NOW,zone=UTC):
+        self.instant,self.zone=now,zone
+    def now(self):
+        return self.instant
+    def local_date(self,instant):
+        return instant.astimezone(self.zone).date()
+    def local_time(self,instant):
+        return instant.astimezone(self.zone).time()
+    def resolve(self,day,at):
+        local=datetime.combine(day,at,tzinfo=self.zone)
+        utc=local.astimezone(UTC)
+        if utc.astimezone(self.zone).replace(tzinfo=None)!=local.replace(tzinfo=None):
+            return None
+        return utc
+    def advance(self,minutes):
+        self.instant+=timedelta(minutes=minutes)
+
+
+class MemoryRepository:
+    def __init__(self,state):
+        self.state=state
+        self.saves=0
+        self.fail=False
+    def load(self):
+        return self.state
+    def save(self,state):
+        if self.fail:
+            raise OSError("fake failure")
+        self.state=state
+        self.saves+=1
+
+
+def make_task(title="Email",at=time(9),**kwargs):
+    return Task(title,"One small step",Schedule(at),**kwargs)
+
+
+class AppTests(unittest.TestCase):
+    def setUp(self):
+        self.task=make_task()
+        self.clock=FakeClock()
+        self.repo=MemoryRepository(AppState(tasks=(self.task,)))
+        self.app=FocusPetService(self.repo,self.clock)
+
+    def tick(self):
+        return self.app.tick().reminder
+
+    def test_due_task(self):
+        reminder=self.tick()
+        self.assertEqual(reminder.task,self.task)
+        self.assertEqual(reminder.occurrence.status,Status.PRESENTED)
+        self.assertEqual(self.tick().occurrence.id,reminder.occurrence.id)
+        self.assertEqual(self.repo.saves,1)
+
+    def test_completed_not_repeated_after_restart(self):
+        reminder=self.tick()
+        self.app.finish(reminder.occurrence.id,True)
+        self.assertIsNone(self.tick())
+        other=FocusPetService(self.repo,self.clock)
+        self.assertIsNone(other.tick().reminder)
+
+    def test_started_snooze_and_return(self):
+        reminder=self.tick()
+        self.app.start(reminder.occurrence.id)
+        self.assertEqual(self.tick().occurrence.status,Status.STARTED)
+        self.app.snooze(reminder.occurrence.id,10)
+        self.assertIsNone(self.tick())
+        self.clock.advance(9)
+        self.assertIsNone(self.tick())
+        self.clock.advance(1)
+        self.assertEqual(self.tick().occurrence.id,reminder.occurrence.id)
+
+    def test_only_one_visible(self):
+        another=make_task("Chat")
+        self.app.save_task(another)
+        first=self.tick()
+        self.assertEqual(sum(o.status is Status.PRESENTED for o in self.app.state.occurrences),1)
+        self.app.finish(first.occurrence.id,False)
+        second=self.tick()
+        self.assertNotEqual(first.task.id,second.task.id)
+
+    def test_quiet_defers_until_expiry(self):
+        self.app.quiet(30)
+        self.assertIsNone(self.tick())
+        self.clock.advance(30)
+        self.assertIsNotNone(self.tick())
+
+    def test_focus_suppresses_nonessential_reminders(self):
+        self.app.begin_focus(FocusMode.WORK,15,"Resume analysis")
+        self.assertIsNone(self.tick())
+        self.clock.advance(15)
+        result=self.app.tick()
+        self.assertEqual(result.completed_focus.mode,FocusMode.WORK)
+        self.assertIsNotNone(result.reminder)
+        self.assertEqual(self.app.state.return_note,"Resume analysis")
+
+    def test_pause_resume_focus_persisted(self):
+        self.app.begin_focus(FocusMode.WORK,25)
+        self.clock.advance(5)
+        self.app.pause_or_resume_focus()
+        self.clock.advance(60)
+        self.assertIsNone(self.tick())
+        reopened=FocusPetService(self.repo,self.clock)
+        self.assertEqual(reopened.state.focus.remaining(self.clock.now()),20*60)
+        reopened.pause_or_resume_focus()
+        self.assertEqual(reopened.state.focus.end_at,self.clock.now()+timedelta(minutes=20))
+
+    def test_missed_reminder_does_not_burst(self):
+        self.clock.advance(100)
+        self.assertIsNone(self.tick())
+        self.assertEqual(self.app.state.occurrences[0].status,Status.EXPIRED)
+
+    def test_presented_reminder_expires(self):
+        self.assertIsNotNone(self.tick())
+        self.clock.advance(90)
+        self.assertIsNone(self.tick())
+
+    def test_stale_started_does_not_block_tomorrow(self):
+        first=self.tick()
+        self.app.start(first.occurrence.id)
+        self.clock.advance(24*60)
+        next_reminder=self.tick()
+        self.assertNotEqual(first.occurrence.id,next_reminder.occurrence.id)
+
+    def test_work_hours_boundary(self):
+        self.app.configure(Settings(work_start=time(10),work_end=time(18)))
+        self.assertIsNone(self.tick())
+        self.clock.advance(60)
+        self.assertIsNotNone(self.tick())
+
+    def test_disabled_task_not_presented(self):
+        self.app.save_task(replace(self.task,enabled=False))
+        self.assertIsNone(self.tick())
+        self.assertEqual(self.app.state.occurrences,())
+
+    def test_disabling_current_task_cancels(self):
+        first=self.tick()
+        self.app.save_task(replace(self.task,enabled=False))
+        self.assertIsNone(self.tick())
+        self.assertEqual(self.app.state.occurrences[0].status,Status.SKIPPED)
+        with self.assertRaises(ValueError):
+            self.app.finish(first.occurrence.id,True)
+
+    def test_demo_can_test_disabled_task_outside_hours(self):
+        self.app.save_task(replace(self.task,enabled=False))
+        self.clock.advance(12*60)
+        self.app.demo(self.task.id)
+        first=self.tick()
+        self.assertTrue(first.occurrence.demo)
+        self.app.finish(first.occurrence.id,True)
+        self.assertIsNone(self.tick())
+
+    def test_removal_cleans_related_occurrences(self):
+        self.tick()
+        self.app.remove_task(self.task.id)
+        self.assertEqual(self.app.state.occurrences,())
+        self.assertIsNone(self.tick())
+
+    def test_feedback_requires_consent_and_can_be_erased(self):
+        with self.assertRaises(ValueError):
+            self.app.record_feedback(True)
+        self.app.configure(replace(self.app.state.settings,feedback_enabled=True))
+        self.app.record_feedback(True)
+        self.app.record_feedback(False)
+        self.assertEqual(self.app.state.feedback.helpful,1)
+        self.app.configure(replace(self.app.state.settings,feedback_enabled=False))
+        self.assertEqual(self.app.state.feedback.helpful,0)
+
+    def test_failed_write_does_not_commit_memory_state(self):
+        self.repo.fail=True
+        with self.assertRaises(OSError):
+            self.tick()
+        self.assertEqual(self.app.state.occurrences,())
+
+    def test_interval_coalesces_missed_occurrences(self):
+        repeat=replace(self.task,schedule=Schedule(time(9),interval_minutes=15,until=time(10)))
+        self.app.save_task(repeat)
+        self.clock.advance(45)
+        reminder=self.tick()
+        self.assertEqual(reminder.occurrence.due_at,NOW+timedelta(minutes=45))
+        self.assertEqual(sum(o.status is Status.EXPIRED for o in self.app.state.occurrences),3)
+
+    def test_interval_respects_snooze(self):
+        self.app.save_task(replace(self.task,schedule=Schedule(time(9),interval_minutes=15,until=time(10))))
+        item=self.tick()
+        self.app.snooze(item.occurrence.id,30)
+        self.clock.advance(15)
+        self.assertIsNone(self.tick())
+        self.clock.advance(15)
+        self.assertEqual(self.tick().occurrence.id,item.occurrence.id)
+
+    def test_one_off_respects_date(self):
+        self.app.save_task(replace(self.task,schedule=Schedule(time(9),once_on=date(2026,12,18))))
+        self.assertIsNone(self.tick())
+        self.clock.advance(24*60)
+        self.assertIsNotNone(self.tick())
+
+    def test_dst_nonexistent_slot_is_skipped(self):
+        # Europe/Warsaw moves from 02:00 to 03:00 on 2026-03-29.
+        try:
+            zone=ZoneInfo("Europe/Warsaw")
+        except ZoneInfoNotFoundError:
+            self.skipTest("IANA zone data not installed; install optional tzdata for DST tests.")
+        clock=FakeClock(datetime(2026,3,29,2,0,tzinfo=UTC),zone)
+        task=make_task(at=time(2,30))
+        task=replace(task,schedule=Schedule(time(2,30),frozenset({6})))
+        repo=MemoryRepository(AppState(tasks=(task,),settings=Settings(work_start=time(0),work_end=time(23,59))))
+        app=FocusPetService(repo,clock)
+        self.assertIsNone(app.tick().reminder)
+        self.assertEqual(app.state.occurrences,())
+
+    def test_dst_repeated_hour_deduplicates(self):
+        try:
+            zone=ZoneInfo("Europe/Warsaw")
+        except ZoneInfoNotFoundError:
+            self.skipTest("IANA zone data not installed; install optional tzdata for DST tests.")
+        clock=FakeClock(datetime(2026,10,25,0,30,tzinfo=UTC),zone)
+        task=replace(self.task,schedule=Schedule(time(2,30),frozenset({6})))
+        repo=MemoryRepository(AppState(tasks=(task,),settings=Settings(work_start=time(0),work_end=time(23,59))))
+        app=FocusPetService(repo,clock)
+        first=app.tick().reminder
+        self.assertIsNotNone(first)
+        app.finish(first.occurrence.id,True)
+        clock.advance(60)
+        self.assertIsNone(app.tick().reminder)

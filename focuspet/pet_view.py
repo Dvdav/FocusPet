@@ -58,7 +58,6 @@ class PetWindow:
         self._movement: Movement | None = None
         self._destination: Point | None = None
         self._arrived: Callable[[], None] | None = None
-        self._frame = 0
         self._timer = None
         self.frame_clock = FrameClock(time.monotonic)
         self._drag_offset = Point(0,0)
@@ -144,9 +143,8 @@ class PetWindow:
         if not self._movement:
             return
         done = self._movement.advance(self.frame_clock.elapsed())
-        self._frame += 1
         self._place(self._movement.point, clamp=False)
-        self.renderer.draw(self.state,self._frame//3)
+        self.renderer.draw(self.state, self._movement.sprite_frame)
         if done:
             delay = self.frame_ms
             if self.state is PetState.DROPPING:

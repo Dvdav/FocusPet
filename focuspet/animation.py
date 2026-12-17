@@ -1,5 +1,5 @@
 """Small, testable pet movement engine."""
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import Enum
 from math import hypot
 from typing import Callable
@@ -49,6 +49,12 @@ class Movement:
     y: float
     destination: Point
     speed: float = 600.0
+    _elapsed_ns: int = field(default=0, init=False, repr=False)
+
+    @property
+    def sprite_frame(self) -> int:
+        # Preserve the original pose cadence of three updates at 25 FPS.
+        return self._elapsed_ns // 120_000_000
 
     @property
     def point(self) -> Point:
@@ -58,7 +64,9 @@ class Movement:
         """Return True on arrival; no overshoot or unbounded catch-up."""
         dx, dy = self.destination.x - self.x, self.destination.y - self.y
         distance = hypot(dx, dy)
-        travel = self.speed * max(0, min(seconds, 0.1))
+        elapsed = max(0, min(seconds, 0.1))
+        self._elapsed_ns += round(elapsed * 1_000_000_000)
+        travel = self.speed * elapsed
         if distance <= travel or distance == 0:
             self.x, self.y = self.destination.x, self.destination.y
             return True

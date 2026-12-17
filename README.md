@@ -98,6 +98,8 @@ On a reminder card, **Later** uses your usual delay. **Choose delay…** sets 1�
 
 On Windows, **Dictate** in Quick reminder listens for one phrase using the installed Windows desktop speech recognizer and default microphone. Review or erase the editable text, then preview and explicitly save. Cancel dictation or close the dialog to discard pending recognition. FocusPet writes no audio files. Typed input remains available when the recognizer, microphone or approved Windows PowerShell is unavailable. Language support depends on the installed recognizer.
 
+In **Preferences**, **Speed (pixels/sec)** controls travel speed (150–900), and **Frames/sec** controls redraw frequency (10–40). Both settings apply to animated movement. Turn off **Animate pet movement** for immediate placement.
+
 ## Initial milestone and limitations
 
 The initial source milestone includes scheduling, settings, reminders, a pet overlay, movement, focus and break sessions, optional feedback, a Windows locator adapter, and local persistence. Automated tests cover the domain/application, geometry, storage and motion. The development environment is headless Linux: visual layout, focus behavior, Windows taskbar discovery, mixed-DPI handling, and executable packaging remain **unverified on real Windows 11**. Manual anchoring is the fallback; all pet animation is optional. Read [known limitations and validation](docs/windows-validation.md).

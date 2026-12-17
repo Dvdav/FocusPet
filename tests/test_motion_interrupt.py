@@ -23,7 +23,6 @@ class MotionInterruptTests(unittest.TestCase):
         pet.state = pet._desired_state = PetState.REMINDING
         pet.point = Point(0, 0)
         pet._timer = pet._movement = None
-        pet._frame = 0
         pet.frame_clock = FrameClock(lambda: 0)
         pet._place = Mock()
         self.goal = Point(500, 300)
@@ -63,6 +62,59 @@ class MotionInterruptTests(unittest.TestCase):
         self.pet.root.after_cancel.assert_called_once()
         self.arrived.assert_not_called()
         self.pet.finish_motion()
+        self.arrived.assert_called_once_with()
+
+    def test_vertical_round_trip_until_event_queue_is_empty(self):
+        pet = self.pet
+        pet.cancel_motion()
+        upper = Rect(0, -600, 800, 0)
+        lower = Rect(0, 0, 800, 600)
+        pet.desktop.displays.return_value = (Display(upper, upper), Display(lower, lower))
+        now = 0.0
+        pet.frame_clock = FrameClock(lambda: now)
+        pet._place.side_effect = lambda point, clamp=True: setattr(pet, "point", point)
+        pending = []
+        def schedule(delay, callback):
+            self.assertFalse(pending, "Only one animation callback may be pending")
+            pending.append((delay, callback))
+            return "animation"
+        pet.root.after.side_effect = schedule
+        for goal, crossing in ((Point(100, -350), PetState.CLIMBING),
+                               (Point(200, 200), PetState.DROPPING)):
+            with self.subTest(goal=goal):
+                arrived = Mock()
+                pet.renderer.reset_mock()
+                pet.move_to(goal, True, arrived)
+                ticks = 0
+                while pending:
+                    delay, callback = pending.pop()
+                    self.assertGreater(delay, 0)
+                    now += delay / 1000
+                    callback()
+                    ticks += 1
+                    self.assertLess(ticks, 200, "Route did not terminate")
+                states = [call.args[0] for call in pet.renderer.draw.call_args_list]
+                self.assertIn(crossing, states)
+                self.assertEqual(PetState.LANDING in states, crossing is PetState.DROPPING)
+                self.assertEqual(states[-1], PetState.REMINDING)
+                self.assertEqual(pet.point, goal)
+                self.assertIsNone(pet._timer)
+                self.assertIsNone(pet._movement)
+                arrived.assert_called_once_with()
+
+    def test_static_crossing_never_schedules_a_frame(self):
+        pet = self.pet
+        pet.cancel_motion()
+        upper = Rect(0, -600, 800, 0)
+        lower = Rect(0, 0, 800, 600)
+        pet.desktop.displays.return_value = (Display(upper, upper), Display(lower, lower))
+        pet.root.reset_mock()
+        pet.renderer.reset_mock()
+        goal = Point(100, -350)
+        pet.move_to(goal, False, self.arrived)
+        pet._place.assert_called_with(goal)
+        pet.root.after.assert_not_called()
+        pet.renderer.draw.assert_not_called()
         self.arrived.assert_called_once_with()
 
     def test_cancel_discards_destination_and_callback(self):

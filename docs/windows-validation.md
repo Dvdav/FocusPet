@@ -34,6 +34,8 @@ Use a non-sensitive test profile and an organization-approved environment:
 
 ### Companion routes and characters
 
+- [ ] At a fixed travel speed, repeat the same route at 10, 25 and 40 frames/sec. Check that the walking pose cadence stays consistent and the pet stops animating on arrival. Repeat a vertical crossing with motion disabled and confirm instant placement without a landing pose.
+
 - [ ] Install a validated local pack, preview it, save it and restart. Check transparency, normal and larger sizes, idle fallback for missing poses and the focus menu button. Remove the pack and restart to verify the fox returns.
 
 - [ ] Arrange two monitors above a third, with the lower monitor straddling their shared boundary. Save manual anchors on each upper monitor and request test reminders from below. Check climbing, descending and landing on each side, including negative coordinates and unequal DPI.

@@ -20,6 +20,23 @@ class TimingTests(unittest.TestCase):
             clock.reset()
             self.assertEqual(clock.elapsed(), 0)
 
+    def test_pose_cadence_at_different_refresh_rates(self):
+        for fps in (10, 25, 40):
+            with self.subTest(fps=fps):
+                movement = Movement(0, 0, Point(10000, 0))
+                self.assertEqual(movement.sprite_frame, 0)
+                for _ in range(fps):
+                    movement.advance(1 / fps)
+                self.assertEqual(movement.sprite_frame, 8)
+
+    def test_pose_cadence_after_stall_or_negative_delta(self):
+        movement = Movement(0, 0, Point(10000, 0))
+        movement.advance(0.02)
+        movement.advance(-1)
+        self.assertEqual(movement.sprite_frame, 0)
+        movement.advance(10)
+        self.assertEqual(movement.sprite_frame, 1)
+
     def test_preferences_and_old_snapshots(self):
         state = default_state()
         settings = replace(state.settings, frame_rate=12, movement_speed=275)

@@ -162,8 +162,16 @@ class Settings:
     idle_roam: bool = False
     auto_locate: bool = True
     feedback_enabled: bool = False
+    large_pet: bool = False
+    high_contrast: bool = False
+    stationary_reminders: bool = False
+    hide_focus_character: bool = False
+    completion_star: bool = False
 
     def __post_init__(self) -> None:
+        if any(type(flag) is not bool for flag in (self.large_pet, self.high_contrast, self.stationary_reminders,
+                                                         self.hide_focus_character, self.completion_star)):
+            raise ValueError("Appearance preferences must be true or false.")
         if self.work_start >= self.work_end:
             raise ValueError("Work hours must start before they end.")
         for item, high, label in ((self.snooze_minutes, 120, "Snooze"),
@@ -240,8 +248,17 @@ class AppState:
     focus: FocusSession | None = None
     feedback: Feedback = field(default_factory=Feedback)
     return_note: str = ""
+    thoughts: tuple[str, ...] = ()
+    current_action: str = ""
 
     def __post_init__(self) -> None:
+        for label, text in (("Current action", self.current_action), ("Return note", self.return_note)):
+            if not isinstance(text, str) or len(text) > 240:
+                raise ValueError(f"{label} is limited to 240 characters.")
+        if len(self.thoughts) > 50:
+            raise ValueError("Your list has 50 ideas. Remove one to add another.")
+        if any(not isinstance(text, str) or not text.strip() or len(text) > 240 for text in self.thoughts):
+            raise ValueError("Enter an idea of 1–240 characters.")
         ids = [task.id for task in self.tasks]
         keys = [occurrence.id for occurrence in self.occurrences]
         if len(set(ids)) != len(ids) or len(set(keys)) != len(keys):

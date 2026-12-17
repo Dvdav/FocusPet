@@ -196,9 +196,25 @@ class FocusPetService:
         self._commit(replace(self.state, focus=None))
 
     def set_return_note(self, note: str) -> None:
-        if len(note) > 240:
-            raise ValueError("Return note is limited to 240 characters.")
-        self._commit(replace(self.state, return_note=note))
+        self.save_checkpoint(self.state.current_action, note)
+
+    def save_checkpoint(self, current_action: str, next_action: str, pause: bool = False) -> None:
+        session = self.state.focus
+        if session:
+            session = replace(session, task_note=next_action)
+            if pause and session.mode is FocusMode.WORK and session.remaining(self.now) > 0:
+                session = session.pause(self.now)
+        self._commit(replace(self.state, current_action=current_action, return_note=next_action,
+                             focus=session))
+
+    def capture_thought(self, text: str) -> None:
+        self._commit(replace(self.state, thoughts=self.state.thoughts + (text.strip(),)))
+
+    def remove_thought(self, index: int) -> None:
+        thoughts = self.state.thoughts
+        if not 0 <= index < len(thoughts):
+            raise ValueError("Select an idea to remove.")
+        self._commit(replace(self.state, thoughts=thoughts[:index] + thoughts[index + 1:]))
 
     def record_feedback(self, helpful: bool) -> None:
         if not self.state.settings.feedback_enabled:

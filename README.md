@@ -78,6 +78,14 @@ IANA time-zone data is needed for two DST fixtures; if absent (often on Windows)
 - Use the pet menu to exit before deleting its data directory for a full local reset. Running with `--data-dir PATH` uses an isolated folder.
 - Do not use the tool on a managed machine without permission. Do not commit any private settings, notes, or workplace data.
 
+In Settings → Preferences, choose **Larger pet** for a 150% character size, **High-contrast cards** for black-and-white reminders, or **Keep pet in place for reminders** to show the action card without moving toward a taskbar icon or saved anchor. Save preferences to apply your choices.
+
+Right-click the pet and choose **Capture an idea** to open the Ideas tab. Enter up to 240 characters and press Enter to save. The list holds 50 ideas in the same local plaintext state file as tasks. Select an entry and choose **Remove selected idea** to delete it after confirmation. Capturing an idea leaves the current reminder and focus timer in place.
+
+In **Settings → Focus**, record the current action and what to do next. **Save and pause work** stores both fields and pauses a running work timer together. Use **Pause / resume** to continue it. Checkpoints survive restart, and the next action appears on the break-ended card. **Erase checkpoint** clears both fields.
+
+In **Preferences**, **Hide character during work** replaces the fox with a small menu button during a work session, including while paused. Double-click it for settings or right-click for the pet menu. **Show a star after Done** enables a brief, stationary star beside the fox after completing a task. Both options start off.
+
 ## Initial milestone and limitations
 
 The initial source milestone includes scheduling, settings, reminders, a pet overlay, movement, focus and break sessions, optional feedback, a Windows locator adapter, and local persistence. Automated tests cover the domain/application, geometry, storage and motion. The development environment is headless Linux: visual layout, focus behavior, Windows taskbar discovery, mixed-DPI handling, and executable packaging remain **unverified on real Windows 11**. Manual anchoring is the fallback; all pet animation is optional. Read [known limitations and validation](docs/windows-validation.md).

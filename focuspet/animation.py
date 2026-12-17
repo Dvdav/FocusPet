@@ -3,7 +3,7 @@ from dataclasses import dataclass
 from enum import Enum
 from math import hypot
 
-from .domain import Point
+from .domain import FocusMode, Point
 
 
 class PetState(str, Enum):
@@ -12,6 +12,16 @@ class PetState(str, Enum):
     REMINDING = "reminding"
     FOCUS = "focus"
     RESTING = "resting"
+    MENU_ONLY = "menu_only"
+    COMPLETED = "completed"
+
+
+def companion_state(mode: FocusMode | None, quiet: bool, show_during_work: bool, completion: bool) -> PetState:
+    if mode is FocusMode.WORK:
+        return PetState.FOCUS if show_during_work else PetState.MENU_ONLY
+    if mode is FocusMode.BREAK or quiet:
+        return PetState.RESTING
+    return PetState.COMPLETED if completion else PetState.IDLE
 
 
 @dataclass(slots=True)

@@ -5,12 +5,26 @@ from focuspet.animation import Movement
 from focuspet.desktop import DesktopPlacement
 from focuspet.domain import (AppState, FocusMode, FocusSession, Occurrence, Point, Rect,
                              Schedule, Settings, Status, Task)
-from focuspet.settings_view import parse_time
+from focuspet.settings_input import parse_optional_date, parse_time
 
 NOW=datetime(2026,12,17,9,0,tzinfo=timezone.utc)
 
 
 class DomainTests(unittest.TestCase):
+    def test_companion_states_and_completion_suppression(self):
+        from focuspet.animation import PetState, companion_state
+        from focuspet.domain import FocusMode
+
+        for mode, quiet, visible, completed, expected in (
+                (None, False, True, False, PetState.IDLE),
+                (None, False, True, True, PetState.COMPLETED),
+                (None, True, True, True, PetState.RESTING),
+                (FocusMode.BREAK, False, False, True, PetState.RESTING),
+                (FocusMode.WORK, False, True, True, PetState.FOCUS),
+                (FocusMode.WORK, False, False, True, PetState.MENU_ONLY)):
+            with self.subTest(expected=expected):
+                self.assertEqual(companion_state(mode, quiet, visible, completed), expected)
+
     def test_schedule_validates_weekdays_and_time(self):
         for invalid in [lambda:Schedule(time(9),frozenset()),
                         lambda:Schedule(time(9,0,1)),
@@ -72,9 +86,17 @@ class DomainTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             AppState(tasks=(task,),occurrences=(a,b))
 
+    def test_optional_one_off_date(self):
+        self.assertIsNone(parse_optional_date("  "))
+        self.assertEqual(parse_optional_date(" 2028-02-29 "), date(2028, 2, 29))
+        for value in ("2027-02-29", "20280229", "2028-W09-2"):
+            with self.subTest(value=value), self.assertRaisesRegex(ValueError, "YYYY-MM-DD"):
+                parse_optional_date(value)
+
     def test_ui_time_parser(self):
         self.assertEqual(parse_time("09:05"),time(9,5))
-        for value in ("9:5","25:00","09:05:00","xx:yy"):
+        self.assertEqual(parse_time(" 23:59 "), time(23, 59))
+        for value in ("", "09:60", "9:5","25:00","09:05:00","xx:yy"):
             with self.assertRaises(ValueError):
                 parse_time(value)
 

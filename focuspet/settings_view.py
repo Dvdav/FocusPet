@@ -2,23 +2,14 @@
 from __future__ import annotations
 
 import tkinter as tk
-from datetime import date, time
 from tkinter import messagebox, ttk
 from typing import Callable
 
 from .application import FocusPetService
 from .domain import FocusMode, Point, Schedule, Settings, Target, Task
+from .settings_input import parse_optional_date, parse_time
 
 DAYS = ("Mon","Tue","Wed","Thu","Fri","Sat","Sun")
-
-
-def parse_time(value: str) -> time:
-    if len(value.strip()) != 5 or value.strip()[2] != ":":
-        raise ValueError("Use time in HH:MM format (for example 09:30).")
-    result = time.fromisoformat(value.strip())
-    if result.tzinfo is not None or result.second:
-        raise ValueError("Use local HH:MM format.")
-    return result
 
 
 class SettingsWindow:
@@ -48,6 +39,9 @@ class SettingsWindow:
         self.tabs.add(self.tasks_tab,text="Tasks")
         self.tabs.add(self.focus_tab,text="Focus")
         self.tabs.add(self.preferences_tab,text="Preferences")
+        self.ideas_tab = ttk.Frame(self.tabs, padding=12)
+        self.tabs.add(self.ideas_tab, text="Ideas")
+        self._build_ideas()
         self._build_tasks()
         self._build_focus()
         self._build_preferences()
@@ -57,6 +51,52 @@ class SettingsWindow:
         ttk.Button(footer,text="Show pet",command=self.show_pet).pack(side="right")
         self._refresh_task_list()
         self._load_preferences()
+
+    def _build_ideas(self) -> None:
+        panel = self.ideas_tab
+        ttk.Label(panel, text="Idea (up to 240 characters)").pack(anchor="w")
+        self.idea_entry = ttk.Entry(panel)
+        self.idea_entry.pack(fill="x")
+        self.idea_entry.bind("<Return>", lambda event: self._capture_idea())
+        ttk.Button(panel, text="Save idea", command=self._capture_idea).pack(anchor="w", pady=6)
+        self.idea_list = tk.Listbox(panel, exportselection=False)
+        self.idea_list.pack(fill="both", expand=True)
+        for text in self.service.state.thoughts:
+            self.idea_list.insert("end", text)
+        scroll = ttk.Scrollbar(panel, orient="horizontal", command=self.idea_list.xview)
+        scroll.pack(fill="x")
+        self.idea_list.configure(xscrollcommand=scroll.set)
+        ttk.Button(panel, text="Remove selected idea", command=self._remove_idea).pack(anchor="w", pady=6)
+
+    def show_ideas(self) -> None:
+        self.tabs.select(self.ideas_tab)
+        self.show()
+        self.idea_entry.focus_set()
+
+    def _capture_idea(self) -> None:
+        try:
+            self.service.capture_thought(self.idea_entry.get())
+        except (ValueError, OSError) as exc:
+            self.status.set(str(exc) if isinstance(exc, ValueError) else "Cannot save the idea locally.")
+            return
+        self.idea_list.insert("end", self.service.state.thoughts[-1])
+        self.idea_list.see("end")
+        self.idea_entry.delete(0, "end")
+        self.status.set("Idea saved.")
+
+    def _remove_idea(self) -> None:
+        selection = self.idea_list.curselection()
+        if not selection:
+            self.status.set("Select an idea to remove.")
+            return
+        if messagebox.askyesno("Remove idea", "Remove the selected idea?", parent=self.window):
+            try:
+                self.service.remove_thought(selection[0])
+            except OSError:
+                self.status.set("Cannot remove the idea from local storage.")
+                return
+            self.idea_list.delete(selection[0])
+            self.status.set("Idea removed.")
 
     def _build_tasks(self) -> None:
         panel = self.tasks_tab
@@ -194,7 +234,7 @@ class SettingsWindow:
                               i for i,v in enumerate(self.days) if v.get()),
                               int(self.interval.get()) if self.interval.get().strip() else None,
                               parse_time(self.until.get()) if self.until.get().strip() else None,
-                              date.fromisoformat(self.once.get().strip()) if self.once.get().strip() else None),
+                              parse_optional_date(self.once.get())),
                           target=Target(self.target.get().strip(),self.anchor),enabled=self.enabled.get())
             task = Task(**kwargs,id=self.selected_id) if self.selected_id else Task(**kwargs)
         except ValueError as exc:
@@ -234,11 +274,24 @@ class SettingsWindow:
         row2.pack(fill="x",pady=5)
         ttk.Button(row2,text="Pause / resume",command=lambda:self._run(self.service.pause_or_resume_focus)).pack(side="left")
         ttk.Button(row2,text="End session",command=lambda:self._run(self.service.stop_focus,"Session ended.")).pack(side="left",padx=6)
-        ttk.Label(panel,text="Return-to-task note (optional)").pack(anchor="w",pady=(18,4))
+        ttk.Label(panel, text="Interruption checkpoint · current action").pack(anchor="w", pady=(12, 4))
+        self.current_action = tk.StringVar(value=self.service.state.current_action)
+        ttk.Entry(panel, textvariable=self.current_action).pack(fill="x")
+        ttk.Label(panel,text="Next action or context (optional)").pack(anchor="w",pady=(18,4))
         self.note=tk.StringVar(value=self.service.state.return_note)
         ttk.Entry(panel,textvariable=self.note).pack(fill="x")
-        ttk.Button(panel,text="Save note",command=lambda:self._run(lambda:self.service.set_return_note(self.note.get()),"Note saved locally.")).pack(anchor="w",pady=6)
-        ttk.Label(panel,text="For example: continue reading the draft. No task contents are collected automatically.",wraplength=590).pack(anchor="w",pady=8)
+        checkpoint = ttk.Frame(panel)
+        checkpoint.pack(anchor="w", pady=6)
+        for label, pause in (("Save checkpoint", False), ("Save and pause work", True)):
+            ttk.Button(checkpoint, text=label, command=lambda pause=pause: self._run(
+                lambda: self.service.save_checkpoint(self.current_action.get(), self.note.get(), pause),
+                "Checkpoint saved locally.")).pack(side="left", padx=2)
+        ttk.Button(checkpoint, text="Erase checkpoint", command=self._erase_checkpoint).pack(side="left")
+
+    def _erase_checkpoint(self) -> None:
+        if self._run(lambda: self.service.save_checkpoint("", ""), "Checkpoint erased."):
+            self.current_action.set("")
+            self.note.set("")
 
     def _begin_focus(self,mode: FocusMode) -> None:
         def begin():
@@ -270,19 +323,35 @@ class SettingsWindow:
                 ("Try taskbar application detection (optional Windows UI Automation)",self.locate_var),
                 ("Enable optional local usefulness feedback",self.feedback_var)),start=len(data)):
             ttk.Checkbutton(panel,text=label,variable=var).grid(row=idx,column=0,columnspan=2,sticky="w",pady=4)
+        self.large_pet = tk.BooleanVar()
+        self.high_contrast = tk.BooleanVar()
+        self.stationary = tk.BooleanVar()
+        appearance = ttk.Frame(panel)
+        appearance.grid(row=10, column=0, columnspan=2, sticky="w")
+        for label, variable in (("Larger pet", self.large_pet),
+                                ("High-contrast cards", self.high_contrast),
+                                ("Keep pet in place for reminders", self.stationary)):
+            ttk.Checkbutton(appearance, text=label, variable=variable).pack(side="left")
+        self.hide_focus_character = tk.BooleanVar()
+        self.completion_star = tk.BooleanVar()
+        companion = ttk.Frame(panel)
+        companion.grid(row=11, column=0, columnspan=2, sticky="w")
+        for label, variable in (("Hide character during work", self.hide_focus_character),
+                                ("Show a star after Done", self.completion_star)):
+            ttk.Checkbutton(companion, text=label, variable=variable).pack(side="left")
         controls=ttk.Frame(panel)
-        controls.grid(row=10,column=0,columnspan=2,sticky="ew",pady=6)
+        controls.grid(row=12,column=0,columnspan=2,sticky="ew",pady=6)
         ttk.Button(controls,text="Save preferences",command=self._save_preferences).pack(side="left")
         ttk.Button(controls,text="Quiet 30 min",command=lambda:self._run(lambda:self.service.quiet(30),"Quiet mode enabled.")).pack(side="left",padx=5)
         ttk.Button(controls,text="Resume reminders",command=lambda:self._run(lambda:self.service.quiet(None),"Quiet mode ended.")).pack(side="left")
         self.feedback_status=tk.StringVar(value="Feedback is off")
-        ttk.Label(panel,textvariable=self.feedback_status).grid(row=11,column=0,columnspan=2,sticky="w",pady=(10,4))
+        ttk.Label(panel,textvariable=self.feedback_status).grid(row=13,column=0,columnspan=2,sticky="w",pady=(10,4))
         rating=ttk.Frame(panel)
-        rating.grid(row=12,column=0,columnspan=2,sticky="w")
+        rating.grid(row=14,column=0,columnspan=2,sticky="w")
         ttk.Button(rating,text="Helpful",command=lambda:self._run(lambda:self.service.record_feedback(True),"Feedback saved.")).pack(side="left")
         ttk.Button(rating,text="Distracting",command=lambda:self._run(lambda:self.service.record_feedback(False),"Feedback saved.")).pack(side="left",padx=5)
         ttk.Button(rating,text="Clear feedback",command=lambda:self._run(self.service.clear_feedback,"Feedback cleared.")).pack(side="left")
-        ttk.Label(panel,text="All settings remain on this computer. Feedback is optional and is not a clinical measure.",wraplength=590).grid(row=13,column=0,columnspan=2,sticky="w",pady=8)
+        ttk.Label(panel,text="All settings remain on this computer. Feedback is optional and is not a clinical measure.",wraplength=590).grid(row=15,column=0,columnspan=2,sticky="w",pady=8)
 
     def _load_preferences(self) -> None:
         settings=self.service.state.settings
@@ -291,6 +360,11 @@ class SettingsWindow:
         for var,number in ((self.snooze_var,settings.snooze_minutes),(self.focus_var,settings.focus_minutes),
                            (self.break_var,settings.break_minutes),(self.grace_var,settings.grace_minutes)):
             var.set(str(number))
+        self.hide_focus_character.set(settings.hide_focus_character)
+        self.completion_star.set(settings.completion_star)
+        self.large_pet.set(settings.large_pet)
+        self.high_contrast.set(settings.high_contrast)
+        self.stationary.set(settings.stationary_reminders)
         self.motion_var.set(settings.motion)
         self.roam_var.set(settings.idle_roam)
         self.locate_var.set(settings.auto_locate)
@@ -302,7 +376,9 @@ class SettingsWindow:
                               snooze_minutes=int(self.snooze_var.get()),focus_minutes=int(self.focus_var.get()),
                               break_minutes=int(self.break_var.get()),grace_minutes=int(self.grace_var.get()),
                               motion=self.motion_var.get(),idle_roam=self.roam_var.get(),auto_locate=self.locate_var.get(),
-                              feedback_enabled=self.feedback_var.get())
+                              hide_focus_character=self.hide_focus_character.get(),completion_star=self.completion_star.get(),
+                              large_pet=self.large_pet.get(),high_contrast=self.high_contrast.get(),
+                              stationary_reminders=self.stationary.get(),feedback_enabled=self.feedback_var.get())
             self.service.configure(settings)
             self.focus_duration.set(str(settings.focus_minutes))
         self._run(save,"Preferences saved.")

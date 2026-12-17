@@ -81,13 +81,19 @@ class StateCodec:
         settings_values = dict(value["settings"])
         for key in ("work_start", "work_end"):
             settings_values[key] = cls._time(settings_values[key])
+        for key in ("large_pet", "high_contrast", "stationary_reminders", "hide_focus_character", "completion_star"):
+            settings_values.setdefault(key, False)
         settings = Settings(**{f.name: settings_values[f.name] for f in fields(Settings)})
         focus_data = value["focus"]
         focus = (FocusSession(FocusMode(focus_data["mode"]), cls._datetime(focus_data["end_at"]),
                               focus_data["paused_seconds"], focus_data["task_note"])
                  if focus_data else None)
+        thoughts = value.get("thoughts", [])
+        if not isinstance(thoughts, list):
+            raise ValueError("Invalid saved idea list.")
         return AppState(tasks, occurrences, settings, cls._datetime(value["quiet_until"]), focus,
-                        Feedback(**value["feedback"]), value["return_note"])
+                        Feedback(**value["feedback"]), value["return_note"], tuple(thoughts),
+                        current_action=value.get("current_action", ""))
 
 
 class JsonStateRepository:

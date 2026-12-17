@@ -57,6 +57,64 @@ class AppTests(unittest.TestCase):
     def tick(self):
         return self.app.tick().reminder
 
+    def test_capture_during_focus_preserves_plan_and_reminder(self):
+        self.tick()
+        self.app.begin_focus(FocusMode.WORK)
+        before = self.app.state
+        self.app.capture_thought("  Look this up later  ")
+        self.assertEqual(self.app.state, replace(before, thoughts=("Look this up later",)))
+        self.app.remove_thought(0)
+        self.assertEqual(self.app.state, before)
+
+    def test_idea_limits(self):
+        for text in ("   ", "a" * 241):
+            with self.assertRaises(ValueError):
+                self.app.capture_thought(text)
+        for index in (-1, 0):
+            with self.assertRaises(ValueError):
+                self.app.remove_thought(index)
+        for _ in range(50):
+            self.app.capture_thought("a" * 240)
+        before = self.app.state
+        with self.assertRaises(ValueError):
+            self.app.capture_thought("One more")
+        self.assertEqual(self.app.state, before)
+        self.app.remove_thought(25)
+        self.assertEqual(len(self.app.state.thoughts), 49)
+
+    def test_checkpoint_pauses_and_survives_restart(self):
+        self.app.begin_focus(FocusMode.WORK, 10)
+        self.clock.advance(3)
+        saves = self.repo.saves
+        self.app.save_checkpoint("Draft", "Review paragraph", pause=True)
+        self.assertEqual(self.repo.saves, saves + 1)
+        restarted = FocusPetService(self.repo, self.clock)
+        self.assertEqual(restarted.state.current_action, "Draft")
+        self.assertEqual(restarted.state.return_note, "Review paragraph")
+        self.clock.advance(20)
+        restarted.pause_or_resume_focus()
+        self.assertEqual(restarted.state.focus.remaining(self.clock.now()), 420)
+        restarted.save_checkpoint("", "")
+        self.assertEqual(restarted.state.focus.task_note, "")
+        self.assertIsNotNone(restarted.state.focus.end_at)
+
+    def test_checkpoint_without_work_timer_and_failed_save(self):
+        self.app.save_checkpoint("Draft", "Review", pause=True)
+        self.assertIsNone(self.app.state.focus)
+        self.app.begin_focus(FocusMode.BREAK)
+        self.app.save_checkpoint("Draft", "Edit", pause=True)
+        self.assertIsNotNone(self.app.state.focus.end_at)
+        self.app.stop_focus()
+        self.app.begin_focus(FocusMode.WORK)
+        before = self.app.state
+        with self.assertRaises(ValueError):
+            self.app.save_checkpoint("x" * 241, "", pause=True)
+        self.repo.fail = True
+        with self.assertRaises(OSError):
+            self.app.save_checkpoint("New", "Next", pause=True)
+        self.assertEqual(self.app.state, before)
+        self.assertEqual(self.repo.state, before)
+
     def test_due_task(self):
         reminder=self.tick()
         self.assertEqual(reminder.task,self.task)

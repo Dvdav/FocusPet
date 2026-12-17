@@ -22,10 +22,16 @@ class FoxRenderer:
 
     def __init__(self, canvas: tk.Canvas):
         self.canvas = canvas
+        self.scale = 1.0
 
     def draw(self, state: PetState, frame: int = 0) -> None:
         c = self.canvas
         c.delete("all")
+        if state is PetState.MENU_ONLY:
+            c.create_oval(5, 5, 39, 39, fill=ACCENT, outline="white")
+            c.create_text(22, 21, text="•••", fill="white")
+            c.scale("all", 0, 0, self.scale, self.scale)
+            return
         bounce = -2 if state is PetState.WALKING and frame % 2 else 0
         def poly(coords, fill, outline=""):
             c.create_polygon(*[v + bounce if i % 2 else v for i, v in enumerate(coords)],
@@ -55,13 +61,16 @@ class FoxRenderer:
             oval(63,40,69,48,dark)
         oval(50,53,60,59,dark)
         c.create_line(55,59+bounce,55,62+bounce,50,63+bounce,fill=dark,width=1)
+        if state is PetState.COMPLETED:
+            poly([94,5, 97,12, 104,15, 97,18, 94,25, 91,18, 84,15, 91,12], "#e1b844")
         if state is PetState.REMINDING:
             c.create_oval(87,7,104,24,fill="#315e4c",outline="")
             c.create_text(95,15,text="!",fill="white",font=("Segoe UI",10,"bold"))
+        c.scale("all", 0, 0, self.scale, self.scale)
 
 
 class PetWindow:
-    WIDTH, HEIGHT = 112, 102
+    width, height = 112, 102
     FRAME_MS = 40
 
     def __init__(self, root: tk.Tk, desktop: DesktopLocator,
@@ -82,17 +91,17 @@ class PetWindow:
             except tk.TclError:
                 color = BG
                 self.window.configure(bg=color)
-        self.canvas = tk.Canvas(self.window, width=self.WIDTH, height=self.HEIGHT,
+        self.canvas = tk.Canvas(self.window, width=self.width, height=self.height,
                                 bg=color, highlightthickness=0, borderwidth=0,
                                 takefocus=False, cursor="hand2")
         self.canvas.pack()
         self.renderer = FoxRenderer(self.canvas)
         self.renderer.draw(self.state)
-        self.window.geometry(f"{self.WIDTH}x{self.HEIGHT}+0+0")
+        self.window.geometry(f"{self.width}x{self.height}+0+0")
         self.window.update_idletasks()
         WindowPositioner.no_activate(self.window)
         area = self.desktop.work_areas()[0]
-        self.point = Point(area.right-self.WIDTH-16, area.bottom-self.HEIGHT-8)
+        self.point = Point(area.right-self.width-16, area.bottom-self.height-8)
         self._movement: Movement | None = None
         self._frame = 0
         self._timer = None
@@ -109,8 +118,20 @@ class PetWindow:
 
     def _place(self, point: Point, clamp: bool = True) -> None:
         self.point = (DesktopPlacement(self.desktop.work_areas()).clamp(
-            point, self.WIDTH, self.HEIGHT) if clamp else point)
+            point, self.width, self.height) if clamp else point)
         WindowPositioner.place(self.window, self.point)
+        self.position_changed()
+
+    def set_large(self, large: bool) -> None:
+        scale = 1.5 if large else 1.0
+        if self.renderer.scale == scale:
+            return
+        self.renderer.scale = scale
+        self.width, self.height = int(112 * scale), int(102 * scale)
+        self.canvas.configure(width=self.width, height=self.height)
+        self.window.geometry(f"{self.width}x{self.height}")
+        self.renderer.draw(self.state)
+        self.ensure_visible()
         self.position_changed()
 
     def set_state(self, state: PetState) -> None:
@@ -121,7 +142,7 @@ class PetWindow:
 
     def move_to(self, point: Point, animated: bool, arrived: Callable[[], None] | None = None) -> None:
         self.cancel_motion()
-        destination = DesktopPlacement(self.desktop.work_areas()).clamp(point,self.WIDTH,self.HEIGHT)
+        destination = DesktopPlacement(self.desktop.work_areas()).clamp(point,self.width,self.height)
         if not animated or self.point == destination:
             self._place(destination)
             if arrived:
@@ -171,13 +192,13 @@ class PetWindow:
 
     def ensure_visible(self) -> None:
         if not self._movement:
-            point = DesktopPlacement(self.desktop.work_areas()).clamp(self.point,self.WIDTH,self.HEIGHT)
+            point = DesktopPlacement(self.desktop.work_areas()).clamp(self.point,self.width,self.height)
             if point != self.point:
                 self._place(point)
 
 
 class ReminderWindow:
-    WIDTH = 315
+    width = 315
 
     def __init__(self, root: tk.Tk, desktop: DesktopLocator, pet: PetWindow):
         self.desktop, self.pet = desktop, pet
@@ -197,6 +218,26 @@ class ReminderWindow:
         self.actions = tk.Frame(self.panel,bg=BG)
         self.actions.pack(fill="x")
         self.visible = False
+        self.high_contrast = False
+
+    def set_contrast(self, enabled: bool) -> None:
+        if enabled == self.high_contrast:
+            return
+        self.high_contrast = enabled
+        bg, fg = ("black", "white") if enabled else (BG, INK)
+        self.panel.configure(bg=bg, highlightbackground=fg if enabled else "#d2c8b7")
+        self.actions.configure(bg=bg)
+        for label in (self.title, self.message):
+            label.configure(bg=bg, fg=fg)
+        for i, button in enumerate(self.actions.winfo_children()):
+            self._style_button(button, i)
+
+    def _style_button(self, button, index):
+        if self.high_contrast:
+            button.configure(bg="white", fg="black", activebackground="black", activeforeground="white")
+        else:
+            button.configure(bg=ACCENT if index == 0 else "#ede4d6", fg="white" if index == 0 else INK,
+                             activebackground="#d5ddcf", activeforeground=INK)
 
     def show(self, title: str, message: str, actions: list[tuple[str, Callable[[], None]]]) -> None:
         self.title.configure(text=title)
@@ -209,12 +250,13 @@ class ReminderWindow:
                                bg=ACCENT if i==0 else "#ede4d6",fg="white" if i==0 else INK,
                                relief="flat",padx=5,pady=5,activebackground="#d5ddcf",
                                font=("Segoe UI",9),takefocus=True)
+            self._style_button(button, i)
             button.grid(row=i//2,column=i%2,sticky="ew",padx=2,pady=2)
         self.actions.grid_columnconfigure(0,weight=1)
         self.actions.grid_columnconfigure(1,weight=1)
-        self.window.geometry(f"{self.WIDTH}x{self.panel.winfo_reqheight()}")
+        self.window.geometry(f"{self.width}x{self.panel.winfo_reqheight()}")
         self.window.update_idletasks()
-        self.window.geometry(f"{self.WIDTH}x{self.panel.winfo_reqheight()}")
+        self.window.geometry(f"{self.width}x{self.panel.winfo_reqheight()}")
         self.visible = True
         WindowPositioner.no_activate(self.window)
         self.reposition()
@@ -227,7 +269,7 @@ class ReminderWindow:
             return
         height = self.panel.winfo_reqheight()
         point = DesktopPlacement(self.desktop.work_areas()).bubble(
-            self.pet.point,self.pet.WIDTH,self.WIDTH,height)
+            self.pet.point,self.pet.width,self.width,height)
         WindowPositioner.place(self.window,point)
 
     def hide(self) -> None:

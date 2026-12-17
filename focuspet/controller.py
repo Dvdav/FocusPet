@@ -7,7 +7,7 @@ import time
 import tkinter as tk
 from typing import Callable
 
-from .animation import PetState
+from .animation import PetState, companion_state
 from .application import FocusPetService, Reminder
 from .desktop import DesktopPlacement, WindowPositioner
 from .domain import FocusMode, Point, Rect, Status
@@ -59,6 +59,7 @@ class DesktopController:
         self._shown:tuple|None=None
         self._pending:tuple[int,Reminder,float]|None=None
         self._token=0
+        self._completion_until = 0.0
         self._hidden=False
         self._notice=False
         self._last_roam=time.monotonic()
@@ -80,6 +81,7 @@ class DesktopController:
         menu=tk.Menu(self.root,tearoff=False)
         menu.add_command(label="Settings / tasks",command=lambda:self.settings.show(0))
         menu.add_command(label="Focus / break",command=lambda:self.settings.show(1))
+        menu.add_command(label="Capture an idea", command=self.settings.show_ideas)
         menu.add_command(label="Quiet for 30 minutes",command=lambda:self._do(lambda:self.service.quiet(30)))
         menu.add_command(label="Resume reminders",command=lambda:self._do(lambda:self.service.quiet(None)))
         menu.add_separator()
@@ -102,7 +104,6 @@ class DesktopController:
             self._hidden=False
             self.pet.window.deiconify()
             WindowPositioner.no_activate(self.pet.window)
-            self.pet.ensure_visible()
             self._shown=None
             self.refresh()
 
@@ -124,6 +125,13 @@ class DesktopController:
             self.settings.update_status()
             if self._hidden:
                 return
+            preferences = self.service.state.settings
+            self.pet.set_large(preferences.large_pet)
+            self.bubble.set_contrast(preferences.high_contrast)
+            if not preferences.motion or (result.reminder and preferences.stationary_reminders):
+                self.pet.cancel_motion()
+            if preferences.stationary_reminders:
+                self._pending = None
             self.pet.ensure_visible()
             self.current=result.reminder
             if result.reminder:
@@ -136,14 +144,18 @@ class DesktopController:
                     self._shown=key
                     self.pet.set_state(PetState.REMINDING)
                     self._show_reminder(reminder)
-                    if new_occurrence:
+                    if new_occurrence and not preferences.stationary_reminders:
                         self._begin_placement(reminder)
             else:
                 self._pending=None
                 self._shown=None
                 mode=self.service.state.focus
-                self.pet.set_state(PetState.FOCUS if mode and mode.mode is FocusMode.WORK else
-                                   PetState.RESTING if mode or self.service.state.quiet_until else PetState.IDLE)
+                completion = preferences.completion_star and time.monotonic() < self._completion_until
+                state = companion_state(mode.mode if mode else None, bool(self.service.state.quiet_until),
+                                        not preferences.hide_focus_character, completion)
+                if mode or state is PetState.COMPLETED:
+                    self.pet.cancel_motion()
+                self.pet.set_state(state)
                 if result.completed_focus:
                     self._show_finish(result.completed_focus.mode)
                 elif mode:
@@ -151,7 +163,8 @@ class DesktopController:
                     self.bubble.hide()
                 elif not self._notice:
                     self.bubble.hide()
-                    self._maybe_roam()
+                    if state is PetState.IDLE:
+                        self._maybe_roam()
         except (ValueError,OSError):
             if not self._error_reported:
                 self._error_reported=True
@@ -169,10 +182,10 @@ class DesktopController:
         self._last_roam=time.monotonic()
         point=self.pet.point
         area=DesktopPlacement(self.desktop.work_areas()).area_for(point)
-        candidate=area.clamp(Point(point.x+self._roam_direction*140,point.y),self.pet.WIDTH,self.pet.HEIGHT)
+        candidate=area.clamp(Point(point.x+self._roam_direction*140,point.y),self.pet.width,self.pet.height)
         if candidate==point:
             self._roam_direction*=-1
-            candidate=area.clamp(Point(point.x+self._roam_direction*140,point.y),self.pet.WIDTH,self.pet.HEIGHT)
+            candidate=area.clamp(Point(point.x+self._roam_direction*140,point.y),self.pet.width,self.pet.height)
         self.pet.move_to(candidate,True)
         self._roam_direction*=-1
 
@@ -184,6 +197,11 @@ class DesktopController:
             self.settings.status.set(str(error) if isinstance(error,ValueError) else "Local state could not be saved.")
             self.settings.show()
 
+    def _complete_task(self, identifier):
+        self.service.finish(identifier, True)
+        if self.service.state.settings.completion_star:
+            self._completion_until = time.monotonic() + 2
+
     def _show_reminder(self,reminder:Reminder):
         occurrence=reminder.occurrence
         identifier=occurrence.id
@@ -192,7 +210,7 @@ class DesktopController:
         actions=[]
         if not started:
             actions.append(("Start",lambda:self._do(lambda:self.service.start(identifier))))
-        actions.extend([("Done",lambda:self._do(lambda:self.service.finish(identifier,True))),
+        actions.extend([("Done",lambda:self._do(lambda:self._complete_task(identifier))),
                         (f"Later · {self.service.state.settings.snooze_minutes} min",
                          lambda:self._do(lambda:self.service.snooze(identifier))),
                         ("Skip",lambda:self._do(lambda:self.service.finish(identifier,False)))])
@@ -229,7 +247,7 @@ class DesktopController:
 
     def _place_reminder(self,reminder:Reminder,icon:Rect|None):
         placement=DesktopPlacement(self.desktop.work_areas())
-        target=(placement.for_icon(icon,self.pet.WIDTH,self.pet.HEIGHT) if icon else
+        target=(placement.for_icon(icon,self.pet.width,self.pet.height) if icon else
                 reminder.task.target.anchor or self.pet.point)
         self.pet.move_to(target,self.service.state.settings.motion)
 
@@ -245,7 +263,8 @@ class DesktopController:
             self.bubble.show("Focus session ended","If it suits you, take a short movement break.",
                              [("Start break",begin_break),("Close",dismiss)])
         else:
-            self.bubble.show("Break ended","Take a moment to choose your next small step.",
+            checkpoint = self.service.state.return_note or self.service.state.current_action
+            self.bubble.show("Break ended", checkpoint or "Take a moment to choose your next small step.",
                              [("Close",dismiss)])
 
     def close(self):

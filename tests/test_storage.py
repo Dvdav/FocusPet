@@ -18,6 +18,35 @@ class StorageTests(unittest.TestCase):
         self.assertTrue(state.tasks)
         self.assertTrue(all(not t.enabled for t in state.tasks))
 
+    def test_appearance_preferences(self):
+        state = default_state()
+        keys = ("large_pet", "high_contrast", "stationary_reminders", "hide_focus_character", "completion_star")
+        settings = replace(state.settings, **dict.fromkeys(keys, True))
+        document = StateCodec.encode(replace(state, settings=settings))
+        self.assertEqual(StateCodec.decode(document).settings, settings)
+        for key in keys:
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                replace(settings, **{key: "false"})
+            del document["state"]["settings"][key]
+        self.assertEqual(StateCodec.decode(document), state)
+
+    def test_idea_list_persistence_and_legacy_default(self):
+        state = replace(default_state(), thoughts=("First", "Second"))
+        document = StateCodec.encode(state)
+        self.assertEqual(StateCodec.decode(document), state)
+        document["state"]["thoughts"] = "invalid"
+        with self.assertRaises(ValueError):
+            StateCodec.decode(document)
+        del document["state"]["thoughts"]
+        self.assertEqual(StateCodec.decode(document).thoughts, ())
+
+    def test_checkpoint_storage_and_old_note(self):
+        state = replace(default_state(), current_action="Read", return_note="Summarize")
+        document = StateCodec.encode(state)
+        self.assertEqual(StateCodec.decode(document), state)
+        del document["state"]["current_action"]
+        self.assertEqual(StateCodec.decode(document), replace(state, current_action=""))
+
     def test_roundtrip(self):
         task=replace(default_state().tasks[0],enabled=True,target=Target("Mail",Point(-100,500)),
                      schedule=Schedule(time(9),once_on=date(2026,12,17)))

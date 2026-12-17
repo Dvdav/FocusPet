@@ -19,6 +19,8 @@ Use a non-sensitive test profile and an organization-approved environment:
 - [ ] Install the optional approved UI Automation dependency. Verify Outlook and Teams pinned/running/grouped taskbar buttons, different taskbar placements and different Windows 11 updates; ambiguous/inaccessible cases use manual fallback.
 - [ ] Uninstall or omit pywinauto; no errors, no network access, manual target still works.
 - [ ] Use two monitors with different DPI and a monitor to the left/above primary (negative coordinates). Move pet and bubble between them, reconnect/disconnect one display, and verify clamping, alignment and dimensions.
+- [ ] Using Tab and Space, enable Larger pet, High-contrast cards and Keep pet in place for reminders. Save and test a task with a distant anchor. Verify the enlarged pet stays put, the card and buttons are legible, and keyboard focus is visible. Repeat near monitor edges at different DPI. Restart, verify persistence, then disable each option and retest.
+- [ ] Hide the character during work. Start and pause a work timer, open settings from the small menu button, then start a break and check the resting fox. Enable the completion star and disable motion. Confirm Done briefly shows a stationary star, Skip and Later do not, and focus stays in the foreground application. Hide and show the pet from Settings.
 - [ ] Disable motion, turn idle walks on/off, and test quiet mode, focus, pause, resume, break timer and session recovery after sleep/restart.
 - [ ] Verify interval coalescing, snooze, one-off schedule, work hours, disabled tasks and late reminder cutoff. Test local time changes.
 - [ ] Edit/add/remove tasks and restart. Opt in/out of local feedback, clear it, and verify private data remains in the configured data directory.

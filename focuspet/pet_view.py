@@ -8,7 +8,7 @@ from typing import Callable
 
 from .topology import route
 from .characters import create_renderer, resolve_character
-from .animation import Movement, PetState
+from .animation import FrameClock, Movement, PetState
 from .desktop import DesktopPlacement, WindowPositioner
 from .domain import Point
 from .ports import DesktopLocator
@@ -21,7 +21,8 @@ ACCENT = "#315e4c"
 
 class PetWindow:
     width, height = 112, 102
-    FRAME_MS = 40
+    frame_ms = 40
+    movement_speed = 600
 
     def __init__(self, root: tk.Tk, desktop: DesktopLocator,
                  on_menu: Callable[[tk.Event], None], on_settings: Callable[[], None],
@@ -54,9 +55,11 @@ class PetWindow:
         area = self.desktop.work_areas()[0]
         self.point = Point(area.right-self.width-16, area.bottom-self.height-8)
         self._movement: Movement | None = None
+        self._destination: Point | None = None
+        self._arrived: Callable[[], None] | None = None
         self._frame = 0
         self._timer = None
-        self._last_frame = time.monotonic()
+        self.frame_clock = FrameClock(time.monotonic)
         self._drag_offset = Point(0,0)
         self._desired_state = PetState.IDLE
         self.canvas.bind("<ButtonPress-1>", self._drag_start)
@@ -81,6 +84,12 @@ class PetWindow:
             self.character = name
             self.renderer.scale = scale
             self.renderer.draw(self.state)
+
+    def set_timing(self, speed: int, fps: int) -> None:
+        self.frame_ms = round(1000 / fps)
+        self.movement_speed = speed
+        if self._movement:
+            self._movement.speed = speed
 
     def set_large(self, large: bool) -> None:
         scale = 1.5 if large else 1.0
@@ -110,46 +119,52 @@ class PetWindow:
             if arrived:
                 arrived()
             return
+        self._destination = destination
+        self._arrived = arrived
         self._legs = iter(legs)
-        self._next_leg(arrived)
+        self._next_leg()
 
-    def _next_leg(self, arrived) -> None:
+    def _next_leg(self) -> None:
         self._timer = None
         leg = next(self._legs, None)
         if leg is None:
-            self._movement = None
-            self.state = self._desired_state
-            self.renderer.draw(self.state)
-            if arrived:
-                arrived()
+            self.finish_motion()
             return
         destination = leg.end
-        distance = ((destination.x-self.point.x)**2 + (destination.y-self.point.y)**2)**0.5
-        self._movement = Movement(self.point.x,self.point.y,destination,max(600,distance/2))
-        self._last_frame = time.monotonic()
+        self._movement = Movement(self.point.x,self.point.y,destination,self.movement_speed)
+        self.frame_clock.reset()
         self.state = leg.state
-        self._step(arrived)
+        self._step()
 
-    def _step(self, arrived: Callable[[], None] | None) -> None:
+    def _step(self) -> None:
         self._timer = None
         if not self._movement:
             return
-        now = time.monotonic()
-        done = self._movement.advance(now-self._last_frame)
-        self._last_frame = now
+        done = self._movement.advance(self.frame_clock.elapsed())
         self._frame += 1
         self._place(self._movement.point, clamp=False)
         self.renderer.draw(self.state,self._frame//3)
         if done:
-            delay = self.FRAME_MS
+            delay = self.frame_ms
             if self.state is PetState.DROPPING:
                 self.renderer.draw(PetState.LANDING)
                 delay = 120
-            self._timer = self.root.after(delay, lambda: self._next_leg(arrived))
+            self._timer = self.root.after(delay, self._next_leg)
         else:
-            self._timer = self.root.after(self.FRAME_MS, lambda: self._step(arrived))
+            self._timer = self.root.after(self.frame_ms, self._step)
+
+    def finish_motion(self) -> None:
+        destination, arrived = self._destination, self._arrived
+        if destination is None:
+            return
+        self.cancel_motion()
+        self._place(destination)
+        if arrived:
+            arrived()
 
     def cancel_motion(self) -> None:
+        self._destination = None
+        self._arrived = None
         if self._timer is not None:
             self.root.after_cancel(self._timer)
             self._timer = None

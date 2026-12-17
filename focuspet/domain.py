@@ -175,6 +175,8 @@ class Settings:
     hide_focus_character: bool = False
     completion_star: bool = False
     character: str = "Fox"
+    movement_speed: int = 600
+    frame_rate: int = 25
     quick_shortcut: str = "Off"
     work_self_checks: bool = False
 
@@ -182,6 +184,10 @@ class Settings:
         if any(type(flag) is not bool for flag in (self.large_pet, self.high_contrast, self.stationary_reminders,
                                                          self.hide_focus_character, self.completion_star, self.work_self_checks)):
             raise ValueError("Appearance preferences must be true or false.")
+        if type(self.movement_speed) is not int or not 150 <= self.movement_speed <= 900:
+            raise ValueError("Movement speed must be 150–900 pixels per second.")
+        if type(self.frame_rate) is not int or not 10 <= self.frame_rate <= 40:
+            raise ValueError("Animation frame rate must be 10–40 frames per second.")
         if self.quick_shortcut not in ("Off", "F6", "F8"):
             raise ValueError("Invalid quick reminder shortcut.")
         if not isinstance(self.character, str) or not 1 <= len(self.character) <= 64:

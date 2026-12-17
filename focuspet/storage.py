@@ -85,6 +85,8 @@ class StateCodec:
         for key in ("large_pet", "high_contrast", "stationary_reminders", "hide_focus_character", "completion_star", "work_self_checks"):
             settings_values.setdefault(key, False)
         settings_values.setdefault("quick_shortcut", "Off")
+        settings_values.setdefault("movement_speed", 600)
+        settings_values.setdefault("frame_rate", 25)
         settings_values.setdefault("character", "Fox")
         settings = Settings(**{f.name: settings_values[f.name] for f in fields(Settings)})
         focus_data = value["focus"]

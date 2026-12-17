@@ -401,7 +401,7 @@ class SettingsWindow:
         self.feedback_var=tk.BooleanVar()
         panel.columnconfigure(1,weight=1)
         preview_panel = ttk.Frame(panel)
-        preview_panel.grid(row=0, column=2, rowspan=5, sticky="ne")
+        preview_panel.grid(row=0, column=2, rowspan=11, sticky="ne")
         ttk.Label(preview_panel, text="Character").pack()
         self.character = tk.StringVar()
         picker = ttk.Combobox(preview_panel, textvariable=self.character, values=tuple(CHARACTERS),
@@ -411,6 +411,12 @@ class SettingsWindow:
         ttk.Label(preview_panel, text="Quick reminder shortcut in Settings").pack()
         ttk.Combobox(preview_panel, textvariable=self.shortcut, values=("Off", "F6", "F8"),
                      state="readonly", width=12).pack()
+        self.speed_var = tk.StringVar()
+        self.fps_var = tk.StringVar()
+        for label, variable, low, high in (("Speed (pixels/sec)", self.speed_var, 150, 900),
+                                           ("Frames/sec", self.fps_var, 10, 40)):
+            ttk.Label(preview_panel, text=label).pack()
+            ttk.Spinbox(preview_panel, textvariable=variable, from_=low, to=high, width=8).pack()
         self.preview = tk.Canvas(preview_panel, width=112, height=102, highlightthickness=0)
         self.preview.pack()
         picker.bind("<<ComboboxSelected>>", lambda event: self._preview_character())
@@ -468,6 +474,8 @@ class SettingsWindow:
         for var,number in ((self.snooze_var,settings.snooze_minutes),(self.focus_var,settings.focus_minutes),
                            (self.break_var,settings.break_minutes),(self.grace_var,settings.grace_minutes)):
             var.set(str(number))
+        self.speed_var.set(str(settings.movement_speed))
+        self.fps_var.set(str(settings.frame_rate))
         self.shortcut.set(settings.quick_shortcut)
         self.character.set(resolve_character(settings.character))
         self._preview_character()
@@ -489,6 +497,7 @@ class SettingsWindow:
                               break_minutes=int(self.break_var.get()),grace_minutes=int(self.grace_var.get()),
                               motion=self.motion_var.get(),idle_roam=self.roam_var.get(),auto_locate=self.locate_var.get(),
                               hide_focus_character=self.hide_focus_character.get(),completion_star=self.completion_star.get(),
+                              movement_speed=int(self.speed_var.get()),frame_rate=int(self.fps_var.get()),
                               quick_shortcut=self.shortcut.get(),work_self_checks=self.work_self_checks.get(),character=self.character.get(),large_pet=self.large_pet.get(),high_contrast=self.high_contrast.get(),
                               stationary_reminders=self.stationary.get(),feedback_enabled=self.feedback_var.get())
             self.service.configure(settings)

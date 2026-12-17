@@ -97,3 +97,5 @@ Choose **Quick reminder** in the pet menu. Type “Meeting in 10 minutes” or �
 The initial source milestone includes scheduling, settings, reminders, a pet overlay, movement, focus and break sessions, optional feedback, a Windows locator adapter, and local persistence. Automated tests cover the domain/application, geometry, storage and motion. The development environment is headless Linux: visual layout, focus behavior, Windows taskbar discovery, mixed-DPI handling, and executable packaging remain **unverified on real Windows 11**. Manual anchoring is the fallback; all pet animation is optional. Read [known limitations and validation](docs/windows-validation.md).
 
 See the [GitHub issue backlog](https://github.com/Dvdav/FocusPet/issues). The English interface and Tkinter first implementation are deliberate initial decisions; additional languages and other renderers can be added later. No third-party art is included. A repository license has not yet been selected by its owner.
+
+For the proposed local character art format and offline validation command, see [Local character art packs](docs/skin-packs.md).

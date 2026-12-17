@@ -139,10 +139,16 @@ class DesktopController:
                 return
             preferences = self.service.state.settings
             self.pet.set_character(preferences.character)
+            self.pet.set_timing(preferences.movement_speed, preferences.frame_rate)
             self.pet.set_large(preferences.large_pet)
             self.bubble.set_contrast(preferences.high_contrast)
-            if not preferences.motion or (result.reminder and preferences.stationary_reminders):
+            if result.reminder and preferences.stationary_reminders:
                 self.pet.cancel_motion()
+            elif not preferences.motion:
+                if result.reminder and self._shown and self._shown[0] == result.reminder.occurrence.id:
+                    self.pet.finish_motion()
+                else:
+                    self.pet.cancel_motion()
             if preferences.stationary_reminders:
                 self._pending = None
             self.pet.ensure_visible()

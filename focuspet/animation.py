@@ -2,6 +2,7 @@
 from dataclasses import dataclass
 from enum import Enum
 from math import hypot
+from typing import Callable
 
 from .domain import FocusMode, Point
 
@@ -25,6 +26,21 @@ def companion_state(mode: FocusMode | None, quiet: bool, show_during_work: bool,
     if mode is FocusMode.BREAK or quiet:
         return PetState.RESTING
     return PetState.COMPLETED if completion else PetState.IDLE
+
+
+class FrameClock:
+    def __init__(self, monotonic: Callable[[], float]):
+        self.monotonic = monotonic
+        self.reset()
+
+    def reset(self) -> None:
+        self.previous = self.monotonic()
+
+    def elapsed(self) -> float:
+        now = self.monotonic()
+        seconds = now - self.previous
+        self.previous = now
+        return seconds
 
 
 @dataclass(slots=True)
